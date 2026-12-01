@@ -4024,7 +4024,8 @@ class Handler(BaseHTTPRequestHandler):
         past_events = sorted((e for e in events if e["date_end"] < now), key=lambda e: e["date_start"], reverse=True)
 
         def render_row(e, show_actions):
-            limit_text = f"{e['approved_count']} / {e['participant_limit']} going" if e["participant_limit"] else f"{e['approved_count']} going"
+            going_word = "going" if show_actions else "went"
+            limit_text = f"{e['approved_count']} / {e['participant_limit']} {going_word}" if e["participant_limit"] else f"{e['approved_count']} {going_word}"
             location_display, _, _ = location_info(e["location"], e.get("location_label"))
             if location_display == "View location on Google Maps":
                 location_display = ""
