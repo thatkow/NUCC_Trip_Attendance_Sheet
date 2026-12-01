@@ -226,10 +226,20 @@ CREATE TABLE contributions (
     km DECIMAL(10,2) NULL,
     rate_per_km DECIMAL(6,3) NULL,
     gear_type_id INT NULL, -- set when this row is a gear-use fee rather than a regular contribution; see gear_types
+    external_link VARCHAR(1024) NULL, -- optional receipt link (e.g. an online order confirmation)
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
     FOREIGN KEY (contributor_id) REFERENCES users(id),
     FOREIGN KEY (gear_type_id) REFERENCES gear_types(id) ON DELETE SET NULL
+);
+
+-- Supports multiple receipt/evidence images per contribution.
+CREATE TABLE contribution_images (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    contribution_id INT NOT NULL,
+    image_url VARCHAR(512) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (contribution_id) REFERENCES contributions(id) ON DELETE CASCADE
 );
 
 -- Club income/expenses not tied to a member or a trip (gear purchases,

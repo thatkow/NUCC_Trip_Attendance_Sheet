@@ -1158,6 +1158,20 @@ class Handler(BaseHTTPRequestHandler):
           </span>
         </span>"""
 
+    @staticmethod
+    def _receipt_badge(c):
+        """Small thumbnail/link prefix for a contribution row, mirroring the
+        ledger list's receipt badge."""
+        return (
+            f'''<span style="position:relative; display:inline-block; vertical-align:middle; margin-right:0.5em;">
+              <img src="{html.escape(c["first_image_url"])}" style="width:40px; height:40px; object-fit:cover; border-radius:4px; display:block;">
+              {f'<span class="muted" style="position:absolute; bottom:-4px; right:-4px; background:#fff; border-radius:8px; padding:0 0.3em; font-size:0.7em; border:1px solid var(--fb-border);">+{c["image_count"] - 1}</span>' if c['image_count'] > 1 else ''}
+            </span>''' if c.get('first_image_url') else ''
+        ) + (
+            f'<a href="{html.escape(c["external_link"])}" target="_blank" rel="noopener" style="margin-right:0.5em;">&#128279;</a>'
+            if c.get('external_link') else ''
+        )
+
     def _consumed_by_cell(self, consumed_by_ids, consumed_by_names, all_signed_up):
         """Text for a contribution's "Consumed by" cell. When it's split
         across most of the trip (more than 5 participants) and only a
@@ -5017,7 +5031,9 @@ class Handler(BaseHTTPRequestHandler):
 
             cur.execute(
                 """
-                SELECT c.*, COALESCE(cu.name, c.contributor_name) AS contributor_display_name
+                SELECT c.*, COALESCE(cu.name, c.contributor_name) AS contributor_display_name,
+                       (SELECT image_url FROM contribution_images i WHERE i.contribution_id = c.id ORDER BY i.id LIMIT 1) AS first_image_url,
+                       (SELECT COUNT(*) FROM contribution_images i WHERE i.contribution_id = c.id) AS image_count
                 FROM contributions c
                 LEFT JOIN users cu ON cu.id = c.contributor_id
                 WHERE c.event_id = %s AND c.gear_type_id IS NULL ORDER BY c.created_at
@@ -5067,6 +5083,7 @@ class Handler(BaseHTTPRequestHandler):
 
         accounts = self._compute_event_accounts(conn, event_id)
         gear_rates = self._resolve_event_gear_rates(conn, event_id)
+        event_is_flat = event.get("flat_rate") is not None
 
         flat_rate_section = ""
         if is_host or viewer.get("is_admin"):
@@ -5168,7 +5185,7 @@ class Handler(BaseHTTPRequestHandler):
         contribution_rows = "".join(
             f"""<tr>
               <td>{c['created_at']:%d %b}</td>
-              <td>{html.escape(c['description'])}</td>
+              <td>{self._receipt_badge(c)}{html.escape(c['description'])}</td>
               <td>{c['type']}{f" ({c['km']} km)" if c['type'] == 'driven_distance' else ''}</td>
               <td>{html.escape(c['contributor_display_name'])}{' <span class="muted">(not a member)</span>' if not c['contributor_id'] else ''}</td>
               <td>{self._consumed_by_cell(c['consumed_by_ids'], c['consumed_by_names'], all_signed_up)}</td>
@@ -5186,7 +5203,7 @@ class Handler(BaseHTTPRequestHandler):
         club_contribution_rows = "".join(
             f"""<tr>
               <td>{c['created_at']:%d %b}</td>
-              <td>{html.escape(c['description'])}</td>
+              <td>{self._receipt_badge(c)}{html.escape(c['description'])}</td>
               <td>{self._consumed_by_cell(c['consumed_by_ids'], c['consumed_by_names'], all_signed_up)}</td>
               <td>{money(c['amount'])}</td>
               <td>{f'''<div style="display:flex; align-items:center; gap:0.5em;">
@@ -5202,7 +5219,7 @@ class Handler(BaseHTTPRequestHandler):
         can_pick_contributor = is_host or bool(viewer.get("is_admin"))
         add_form_body = self._render_contribution_form(
             f"{base}/contributions", "Add contribution", all_signed_up, self._resolve_distance_formula(conn, event),
-            is_host=can_pick_contributor, current_user=viewer
+            is_host=can_pick_contributor, current_user=viewer, field_prefix="add-contrib"
         )
         drove_form_body = self._render_drove_form(
             f"{base}/contributions/drove", all_signed_up, self._resolve_distance_formula(conn, event),
@@ -5210,7 +5227,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         club_form_body = self._render_contribution_form(
             f"{base}/contributions", "Add", all_signed_up, self._resolve_distance_formula(conn, event),
-            is_host=can_pick_contributor, current_user=viewer, force_club=True
+            is_host=can_pick_contributor, current_user=viewer, force_club=True, field_prefix="club-contrib"
         )
 
         gear_use_rows = "".join(
@@ -5330,7 +5347,7 @@ class Handler(BaseHTTPRequestHandler):
 
         <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <h3 style="margin:0;">Who owes what</h3>
+          <h3 style="margin:0;">Who owes what <span class="muted" style="font-weight:normal;">({len(accounts)} member{'s' if len(accounts) != 1 else ''})</span></h3>
           {f'<span class="muted" title="Total gap between the real pooled cost and what the flat rate actually charged">{"Club absorbs" if total_subsidy > 0 else "Club gains"}: {money(abs(total_subsidy))}</span>' if total_subsidy else ''}
         </div>
         <table>
@@ -5374,10 +5391,10 @@ class Handler(BaseHTTPRequestHandler):
         </table>
         </div>
 
-        <div class="card">
+        {f'''<div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <h3 style="margin:0;">Club contribution</h3>
-          {f'<button type="button" class="btn-primary" onclick="document.getElementById(\'club-contribution-dialog\').showModal()" style="width:2.2em; height:2.2em; border-radius:50%; padding:0; font-size:1.2em; line-height:1;">+</button>' if can_pick_contributor else ''}
+          {f'<button type="button" class="btn-primary" onclick="document.getElementById(\'club-contribution-dialog\').showModal()" style="width:2.2em; height:2.2em; border-radius:50%; padding:0; font-size:1.2em; line-height:1;">+</button>' if can_pick_contributor and not event_is_flat else ''}
         </div>
         <p class="muted">Costs the club covers directly rather than a member fronting them -- these reduce the shared
         pool instead of adding to what members owe.</p>
@@ -5395,7 +5412,7 @@ class Handler(BaseHTTPRequestHandler):
             </div>
             {club_form_body}
           </div>
-        </dialog>
+        </dialog>''' if (not event_is_flat or club_contributions) else ''}
 
         <dialog id="contribution-choice-dialog" style="border:none; border-radius:8px; padding:0; max-width:360px; width:90%;">
           <div class="card" style="margin:0; box-shadow:none; border:none;">
@@ -5455,7 +5472,81 @@ class Handler(BaseHTTPRequestHandler):
           </label>
         """
 
-    def _render_contribution_form(self, action, submit_label, all_signed_up, distance_formula, contribution=None, is_host=False, current_user=None, force_club=False):
+    @staticmethod
+    def _render_receipt_fields(prefix, link_val, existing_images):
+        """Shared "external link + receipt images" widget, used on both the
+        contribution form and the ledger form. prefix must be unique per
+        <form> instance on the page (several contribution forms can be open
+        at once) so the image-gallery JS targets the right DOM nodes."""
+        existing_image_thumbs = "".join(
+            f"""<div class="ledger-image-thumb" id="{prefix}-existing-image-{img['id']}" style="position:relative; display:inline-block; margin:0 0.5em 0.5em 0;">
+              <img src="{html.escape(img['image_url'])}" style="width:100px; height:100px; object-fit:cover; border-radius:6px; display:block;">
+              <button type="button" onclick="document.getElementById('{prefix}-existing-image-{img['id']}').remove(); var i=document.createElement('input'); i.type='hidden'; i.name='remove_image_id'; i.value='{img['id']}'; document.getElementById('{prefix}-form').appendChild(i);"
+                      style="position:absolute; top:-6px; right:-6px; width:1.4em; height:1.4em; border-radius:50%; border:none; background:#e41e3f; color:#fff; cursor:pointer; line-height:1;">&times;</button>
+            </div>"""
+            for img in (existing_images or [])
+        )
+        fields = f"""
+          <label>Receipt link (optional)<input type="url" name="external_link" placeholder="https://..." value="{html.escape(link_val or '')}"></label>
+          <label>Receipt images (optional)<input type="file" id="{prefix}-image-file" accept="image/*" multiple></label>
+          <div id="{prefix}-image-gallery" style="margin-bottom:0.6em;">{existing_image_thumbs}</div>
+        """
+        script = f"""
+        <script>
+        (function() {{
+          var counter = 0;
+          function loadImageFile(file) {{
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onload = function(e) {{
+              var img = new Image();
+              img.onload = function() {{
+                var MAX = 1000;
+                var scale = Math.min(1, MAX / Math.max(img.width, img.height));
+                var canvas = document.createElement('canvas');
+                canvas.width = img.width * scale;
+                canvas.height = img.height * scale;
+                canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                var dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+
+                var thumbId = '{prefix}-new-image-' + (counter++);
+                var wrap = document.createElement('div');
+                wrap.id = thumbId;
+                wrap.style.cssText = 'position:relative; display:inline-block; margin:0 0.5em 0.5em 0;';
+                var thumbImg = document.createElement('img');
+                thumbImg.src = dataUrl;
+                thumbImg.style.cssText = 'width:100px; height:100px; object-fit:cover; border-radius:6px; display:block;';
+                var hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.name = 'new_image_data';
+                hidden.value = dataUrl;
+                var removeBtn = document.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.innerHTML = '&times;';
+                removeBtn.style.cssText = 'position:absolute; top:-6px; right:-6px; width:1.4em; height:1.4em; border-radius:50%; border:none; background:#e41e3f; color:#fff; cursor:pointer; line-height:1;';
+                removeBtn.onclick = function() {{ wrap.remove(); }};
+                wrap.appendChild(thumbImg);
+                wrap.appendChild(hidden);
+                wrap.appendChild(removeBtn);
+                document.getElementById('{prefix}-image-gallery').appendChild(wrap);
+              }};
+              img.src = e.target.result;
+            }};
+            reader.readAsDataURL(file);
+          }}
+          var fileInput = document.getElementById('{prefix}-image-file');
+          if (fileInput) {{
+            fileInput.addEventListener('change', function() {{
+              for (var i = 0; i < this.files.length; i++) {{ loadImageFile(this.files[i]); }}
+              this.value = '';
+            }});
+          }}
+        }})();
+        </script>
+        """
+        return fields, script
+
+    def _render_contribution_form(self, action, submit_label, all_signed_up, distance_formula, contribution=None, is_host=False, current_user=None, force_club=False, existing_images=None, field_prefix="contrib"):
         current_type = contribution["type"] if contribution else "expense"
         amount_val = contribution["amount"] if contribution and current_type == "expense" else ""
         km_val = contribution["km"] if contribution and current_type == "driven_distance" else ""
@@ -5486,8 +5577,12 @@ class Handler(BaseHTTPRequestHandler):
             for s in all_signed_up
         ) or '<p class="muted">No one has signed up yet.</p>'
 
+        receipt_fields, receipt_script = self._render_receipt_fields(
+            field_prefix, contribution.get("external_link") if contribution else None, existing_images
+        )
+
         return f"""
-        <form method="post" action="{action}" id="contrib-form">
+        <form method="post" action="{action}" id="{field_prefix}-form">
           {type_field}
           <label>Description<input name="description" value="{description_val}" required autofocus></label>
           <div id="amount-row" style="display:{'none' if current_type == 'driven_distance' else 'block'};">
@@ -5505,8 +5600,10 @@ class Handler(BaseHTTPRequestHandler):
             </span>
           </label>
           <div style="margin-bottom:0.8em;">{consumer_checkboxes}</div>
+          {receipt_fields}
           <button type="submit" class="btn-primary">{html.escape(submit_label)}</button>
         </form>
+        {receipt_script}
         """
 
     def _render_drove_form(self, action, all_signed_up, distance_formula, is_host=False, current_user=None):
@@ -5720,6 +5817,8 @@ class Handler(BaseHTTPRequestHandler):
 
         km = float(km_raw) if km_raw else None
         amount_input = float(amount_raw) if amount_raw else 0
+        external_link = form.get("external_link", "").strip() or None
+        new_images_data = [d.strip() for d in form.getlist("new_image_data") if d.strip()]
 
         if self._is_duplicate_contribution(conn, event_id, contributor_id, contributor_name, description):
             return redirect(self, f"{base}/contributions?error=duplicate")
@@ -5734,16 +5833,25 @@ class Handler(BaseHTTPRequestHandler):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO contributions (event_id, contributor_id, contributor_name, type, description, amount, km, rate_per_km)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO contributions (event_id, contributor_id, contributor_name, type, description, amount, km, rate_per_km, external_link)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                (event_id, contributor_id, contributor_name, contribution_type, description, str(amount), km, str(rate) if rate else None),
+                (event_id, contributor_id, contributor_name, contribution_type, description, str(amount), km, str(rate) if rate else None, external_link),
             )
             contribution_id = cur.lastrowid
             if consumed_by_ids:
                 cur.executemany(
                     "INSERT INTO contribution_consumers (contribution_id, user_id) VALUES (%s, %s)",
                     [(contribution_id, uid) for uid in consumed_by_ids],
+                )
+            for image_data in new_images_data:
+                try:
+                    image_url = self._save_data_url_image(image_data, "contributions", f"contrib-{contribution_id}")
+                except ValueError:
+                    continue
+                cur.execute(
+                    "INSERT INTO contribution_images (contribution_id, image_url) VALUES (%s, %s)",
+                    (contribution_id, image_url),
                 )
         redirect(self, f"{base}/contributions")
 
@@ -6141,12 +6249,15 @@ class Handler(BaseHTTPRequestHandler):
                 (event_id,),
             )
             all_signed_up = list(cur.fetchall())
+            cur.execute("SELECT id, image_url FROM contribution_images WHERE contribution_id = %s ORDER BY id", (contribution_id,))
+            existing_images = list(cur.fetchall())
 
         form_body = self._render_contribution_form(
             f"{base}/contributions/{contribution_id}/edit", "Save changes", all_signed_up,
             self._resolve_distance_formula(conn, event), contribution=contribution,
             is_host=(event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))), current_user=viewer,
-            force_club=(contribution["contributor_name"] == "Club account")
+            force_club=(contribution["contributor_name"] == "Club account"),
+            existing_images=existing_images, field_prefix=f"edit-contrib-{contribution_id}"
         )
         body = f"""
         <p><a href="{base}/contributions">&larr; back to contributions</a></p>
@@ -6187,6 +6298,9 @@ class Handler(BaseHTTPRequestHandler):
 
         km = float(km_raw) if km_raw else None
         amount_input = float(amount_raw) if amount_raw else 0
+        external_link = form.get("external_link", "").strip() or None
+        new_images_data = [d.strip() for d in form.getlist("new_image_data") if d.strip()]
+        removed_image_ids = {int(v) for v in form.getlist("remove_image_id") if v.strip().isdigit()}
         try:
             amount, rate = accounting.compute_contribution_amount(
                 contribution_type, amount_input, km, self._resolve_distance_formula(conn, event)
@@ -6198,16 +6312,30 @@ class Handler(BaseHTTPRequestHandler):
             cur.execute(
                 """
                 UPDATE contributions
-                SET type = %s, description = %s, amount = %s, km = %s, rate_per_km = %s, contributor_id = %s, contributor_name = %s
+                SET type = %s, description = %s, amount = %s, km = %s, rate_per_km = %s, contributor_id = %s, contributor_name = %s, external_link = %s
                 WHERE id = %s
                 """,
-                (contribution_type, description, str(amount), km, str(rate) if rate else None, contributor_id, contributor_name, contribution_id),
+                (contribution_type, description, str(amount), km, str(rate) if rate else None, contributor_id, contributor_name, external_link, contribution_id),
             )
             cur.execute("DELETE FROM contribution_consumers WHERE contribution_id = %s", (contribution_id,))
             if consumed_by_ids:
                 cur.executemany(
                     "INSERT INTO contribution_consumers (contribution_id, user_id) VALUES (%s, %s)",
                     [(contribution_id, uid) for uid in consumed_by_ids],
+                )
+            if removed_image_ids:
+                cur.execute(
+                    f"DELETE FROM contribution_images WHERE contribution_id = %s AND id IN ({','.join(['%s'] * len(removed_image_ids))})",
+                    (contribution_id, *removed_image_ids),
+                )
+            for image_data in new_images_data:
+                try:
+                    image_url = self._save_data_url_image(image_data, "contributions", f"contrib-{contribution_id}")
+                except ValueError:
+                    continue
+                cur.execute(
+                    "INSERT INTO contribution_images (contribution_id, image_url) VALUES (%s, %s)",
+                    (contribution_id, image_url),
                 )
         redirect(self, f"{base}/contributions")
 
