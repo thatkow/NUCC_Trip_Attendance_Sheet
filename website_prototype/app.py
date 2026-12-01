@@ -907,7 +907,7 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 return self.handle_fees_amend(conn, user, int(m.group(1)))
 
-            m = re.fullmatch(r"/share/([A-Za-z0-9_-]{32,64})/(contributions(?:/drove)?|contributions/(\d+)/(?:edit|delete)|gear-use(?:/(\d+)/delete)?|fees/(?:lodge|amend))", path)
+            m = re.fullmatch(r"/share/([A-Za-z0-9_-]{32,64})/(contributions(?:/drove)?|contributions/(\d+)/(?:edit|delete)|gear-use(?:/(\d+)/delete)?|fees/(?:lodge|amend)|flat-rate)", path)
             if m:
                 token = m.group(1)
                 sub = m.group(2)
@@ -932,7 +932,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.handle_fees_lodge(conn, None, event_id, effective_user=host, event_base=base)
                 if sub == "fees/amend":
                     return self.handle_fees_amend(conn, None, event_id, effective_user=host, event_base=base)
+                if sub == "flat-rate":
+                    return self.handle_flat_rate_submit(conn, None, event_id, form, effective_user=host, event_base=base)
                 return self._send_html(render_page("Not found", "<h1>404</h1>", user), status=404)
+
+            m = re.fullmatch(r"/events/(\d+)/flat-rate", path)
+            if m:
+                return self.handle_flat_rate_submit(conn, user, int(m.group(1)), form)
 
             m = re.fullmatch(r"/events/(\d+)/checklist", path)
             if m:
@@ -1099,6 +1105,20 @@ class Handler(BaseHTTPRequestHandler):
         with conn.cursor() as cur:
             cur.execute("SELECT bank_account_name, bank_bsb, bank_account_number, bank_logo_url FROM site_settings WHERE id = 1")
             return cur.fetchone() or {}
+
+    def _flat_rate_info_tooltip(self):
+        """Explains the flat-rate feature next to its heading on the
+        contributions page -- host-only settings for charging a fixed
+        per-person amount (with per-participant exceptions) instead of the
+        real pooled-cost split, with the club absorbing the gap."""
+        return """<span class="info-tooltip">
+          <button type="button" class="info-icon" style="border:none; background:none; cursor:pointer; color:var(--fb-blue); font-size:1em; padding:0 0.2em;">&#9432;</button>
+          <span class="info-tooltip-content" style="left:0; transform:none; width:280px; max-width:70vw;">
+            <p style="margin:0; text-align:left;">When set, every participant is charged this fixed amount instead of
+            their real computed share of costs -- the club absorbs the difference. Use the per-person table below to
+            charge specific people something else (or leave theirs blank to just use the rate above).</p>
+          </span>
+        </span>"""
 
     def _contributions_intro_note(self):
         """One-line context shown at the top of every contributions view
@@ -4748,13 +4768,16 @@ class Handler(BaseHTTPRequestHandler):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT s.user_id AS id, u.name FROM event_signups s
+                SELECT s.user_id AS id, u.name, s.flat_rate_override FROM event_signups s
                 JOIN users u ON u.id = s.user_id
                 WHERE s.event_id = %s AND s.status = 'approved'
                 """,
                 (event_id,),
             )
             participants = list(cur.fetchall())
+
+            cur.execute("SELECT flat_rate FROM events WHERE id = %s", (event_id,))
+            flat_rate = cur.fetchone()["flat_rate"]
 
             cur.execute(
                 """
@@ -4788,7 +4811,10 @@ class Handler(BaseHTTPRequestHandler):
             c["consumed_by_names"] = [r["name"] for r in consumers]
             accounting_contributions.append(dict(c))
 
-        return accounting.compute_event_accounting(participants, accounting_contributions)
+        flat_rate_overrides = {p["id"]: p["flat_rate_override"] for p in participants if p["flat_rate_override"] is not None}
+        return accounting.compute_event_accounting(
+            participants, accounting_contributions, flat_rate=flat_rate, flat_rate_overrides=flat_rate_overrides
+        )
 
     def _get_event_live_owes(self, conn, event_id):
         """{user_id: owe} for every participant, computed live from the
@@ -4907,6 +4933,45 @@ class Handler(BaseHTTPRequestHandler):
         accounts = self._compute_event_accounts(conn, event_id)
         gear_rates = self._resolve_event_gear_rates(conn, event_id)
 
+        flat_rate_section = ""
+        if is_host:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT s.user_id AS id, u.name, s.flat_rate_override FROM event_signups s
+                    JOIN users u ON u.id = s.user_id
+                    WHERE s.event_id = %s AND s.status = 'approved' ORDER BY u.name
+                    """,
+                    (event_id,),
+                )
+                approved_participants = list(cur.fetchall())
+            flat_rate_val = event.get("flat_rate")
+            override_rows = "".join(
+                f"""<tr>
+                  <td>{html.escape(p['name'])}</td>
+                  <td><input type="number" step="0.01" min="0" name="override_{p['id']}" placeholder="use flat rate above"
+                      value="{p['flat_rate_override'] if p['flat_rate_override'] is not None else ''}" style="width:140px;"></td>
+                </tr>"""
+                for p in approved_participants
+            )
+            flat_rate_section = f"""
+            <div class="card">
+            <h3>Flat rate {self._flat_rate_info_tooltip()}</h3>
+            <form method="post" action="{base}/flat-rate">
+              <label>Flat rate per person ($)
+                <input type="number" step="0.01" min="0" name="flat_rate" placeholder="blank = normal pooled split"
+                       value="{flat_rate_val if flat_rate_val is not None else ''}" style="width:200px;">
+              </label>
+              {f'''<p class="muted" style="margin-top:0.6em;">Per-person override (blank = use the flat rate above):</p>
+              <table style="width:auto;">
+                <tr><th style="text-align:left;">Name</th><th style="text-align:left;">Override ($)</th></tr>
+                {override_rows}
+              </table>''' if approved_participants else ''}
+              <button type="submit" class="btn-primary" style="margin-top:0.8em;">Save</button>
+            </form>
+            </div>
+            """
+
         info_tooltip = self._render_info_tooltip
 
         bank_details = self._get_bank_details(conn)
@@ -4915,7 +4980,7 @@ class Handler(BaseHTTPRequestHandler):
               <td>{html.escape(a['name'])}</td>
               <td class="owe-negative">{money(a['paid'])} {info_tooltip(a['paid_items'])}</td>
               <td class="muted" style="text-align:center;">&minus;</td>
-              <td class="owe-positive">{money(a['fee'])} {info_tooltip(a['fee_items'])}</td>
+              <td class="owe-positive">{money(a['fee'])} {info_tooltip(a['fee_items'])}{' <span class="muted" title="Flat rate -- club absorbs the rest">(flat)</span>' if a.get('subsidy') else ''}</td>
               <td class="muted" style="text-align:center;">=</td>
               <td class="{'owe-positive' if a['owe'] > 0 else 'owe-negative' if a['owe'] < 0 else ''}">{signed_money(-a['owe'])}</td>
               <td>{self._pay_button(bank_details, f"{a['owe']:.2f}") if a['owe'] > 0 and event['lodged_at'] else ''}</td>
@@ -5071,6 +5136,7 @@ class Handler(BaseHTTPRequestHandler):
         {self._contributions_intro_note()}
         {lodge_note}
         {error_html}
+        {flat_rate_section}
 
         <div class="card">
         <h3>Who owes what</h3>
@@ -5299,7 +5365,7 @@ class Handler(BaseHTTPRequestHandler):
               <td>{html.escape(a['name'])}</td>
               <td class="owe-negative">{money(a['paid'])} {self._render_info_tooltip(a['paid_items'])}</td>
               <td class="muted" style="text-align:center;">&minus;</td>
-              <td class="owe-positive">{money(a['fee'])} {self._render_info_tooltip(a['fee_items'])}</td>
+              <td class="owe-positive">{money(a['fee'])} {self._render_info_tooltip(a['fee_items'])}{' <span class="muted" title="Flat rate -- club absorbs the rest">(flat)</span>' if a.get('subsidy') else ''}</td>
               <td class="muted" style="text-align:center;">=</td>
               <td class="{'owe-positive' if a['owe'] > 0 else 'owe-negative' if a['owe'] < 0 else ''}">{signed_money(-a['owe'])}</td>
               <td>{self._pay_button(bank_details, f"{a['owe']:.2f}") if a['owe'] > 0 and event['lodged_at'] else ''}</td>
@@ -5671,6 +5737,50 @@ class Handler(BaseHTTPRequestHandler):
                         (event_id, uid, f"Trip: {event['title']} (revised)", str(live)),
                     )
         self._fees_redirect(event_id, event_base)
+
+    def handle_flat_rate_submit(self, conn, user, event_id, form, effective_user=None, event_base=None):
+        """Host-only: sets the event-wide flat rate (events.flat_rate) and
+        any per-participant overrides (event_signups.flat_rate_override),
+        used by accounting.compute_event_accounting to charge a fixed
+        amount instead of each person's real computed share -- the club
+        absorbs the difference. Blank fields clear back to NULL (normal
+        pooled split)."""
+        if effective_user is None:
+            self._require_login(user)
+        viewer = effective_user or user
+        base = event_base or f"/events/{event_id}"
+        event = self._get_event(conn, event_id)
+        if not event:
+            return redirect(self, "/")
+        if event["host_id"] != viewer["id"]:
+            return self._send_html(render_page("Forbidden", "<h1>Only the host can do this.</h1>", user), status=403)
+
+        flat_rate_raw = form.get("flat_rate", "").strip()
+        flat_rate = None
+        if flat_rate_raw:
+            try:
+                flat_rate = Decimal(flat_rate_raw).quantize(Decimal("0.01"))
+            except Exception:
+                return redirect(self, f"{base}/contributions")
+
+        with conn.cursor() as cur:
+            cur.execute("UPDATE events SET flat_rate = %s WHERE id = %s", (str(flat_rate) if flat_rate is not None else None, event_id))
+            for key in form.keys():
+                m = re.fullmatch(r"override_(\d+)", key)
+                if not m:
+                    continue
+                override_raw = form.get(key, "").strip()
+                override = None
+                if override_raw:
+                    try:
+                        override = Decimal(override_raw).quantize(Decimal("0.01"))
+                    except Exception:
+                        continue
+                cur.execute(
+                    "UPDATE event_signups SET flat_rate_override = %s WHERE event_id = %s AND user_id = %s",
+                    (str(override) if override is not None else None, event_id, int(m.group(1))),
+                )
+        redirect(self, f"{base}/contributions")
 
     def handle_event_checklist_submit(self, conn, user, event_id, form):
         """Host picks which club-wide checklist_items this trip requires --

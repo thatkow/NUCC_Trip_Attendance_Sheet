@@ -79,6 +79,8 @@ CREATE TABLE events (
     share_view_token VARCHAR(64) NULL UNIQUE, -- public read-only link to this event's contributions "who owes what" summary
     share_edit_token VARCHAR(64) NULL UNIQUE, -- public link that logs the visitor in as the host, for editing contributions without an account
     cancelled_at DATETIME NULL, -- host-set via the Cancel toggle on the trip page: blocks new signups and shows a "Cancelled" badge
+    flat_rate DECIMAL(10,2) NULL, -- if set, every approved participant's fee becomes this fixed amount instead of their computed pooled share;
+                                    -- the club absorbs the difference (see event_signups.flat_rate_override for per-person exceptions)
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (host_id) REFERENCES users(id)
 );
@@ -88,6 +90,7 @@ CREATE TABLE event_signups (
     event_id INT NOT NULL,
     user_id INT NOT NULL,
     status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+    flat_rate_override DECIMAL(10,2) NULL, -- overrides events.flat_rate for just this participant; NULL means use the event's flat rate (if any)
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uniq_event_user (event_id, user_id),
     FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,

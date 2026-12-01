@@ -45,17 +45,26 @@ def compute_contribution_amount(contribution_type: str, amount, km, distance_for
     return Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), None
 
 
-def compute_event_accounting(participants, contributions):
+def compute_event_accounting(participants, contributions, flat_rate=None, flat_rate_overrides=None):
     """
     participants: list of dicts with at least 'id' and 'name'
     contributions: list of dicts with 'contributor_id', 'consumed_by_ids' (a
     list of user ids, possibly empty), 'amount', and 'description'
+    flat_rate: if given, every participant's fee becomes this fixed amount
+    instead of their computed pooled share -- the gap between what was
+    actually spent and what they're charged is absorbed by the club (it's
+    simply never collected; nothing needs to separately account for it).
+    flat_rate_overrides: optional {user_id: amount} -- overrides flat_rate
+    for specific participants (e.g. a committee member paying full price,
+    or someone on a concession rate). A participant not in this dict just
+    gets the plain flat_rate.
 
     Returns a dict: {user_id: {"name", "fee", "paid", "owe",
-                                "paid_items", "fee_items"}}
+                                "paid_items", "fee_items", "subsidy"}}
     "paid_items" and "fee_items" are lists of {"description", "amount"} that
-    sum to "paid" and "fee" respectively -- the itemised breakdown behind
-    each total.
+    sum to "paid" and the *real, computed* fee respectively -- the itemised
+    breakdown behind each total. "subsidy" is how much of that real fee the
+    flat rate is absorbing (0 when no flat rate applies to that person).
     """
     participant_ids = [p["id"] for p in participants]
     count = len(participant_ids) or 1
@@ -90,21 +99,33 @@ def compute_event_accounting(participants, contributions):
 
     shared_total = sum((i["amount"] for i in shared_items), Decimal("0"))
 
+    flat_rate_overrides = flat_rate_overrides or {}
+
     result = {}
     for p in participants:
         uid = p["id"]
-        fee = shared_total + direct_fees.get(uid, Decimal("0"))
+        real_fee = shared_total + direct_fees.get(uid, Decimal("0"))
         paid_amount = paid.get(uid, Decimal("0"))
-        owe = (fee - paid_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        effective_rate = flat_rate_overrides.get(uid, flat_rate)
+        if effective_rate is not None:
+            charged_fee = Decimal(str(effective_rate)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            subsidy = (real_fee - charged_fee).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        else:
+            charged_fee = real_fee
+            subsidy = Decimal("0")
+
+        owe = (charged_fee - paid_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
         items = shared_items + list(fee_items.get(uid, []))
 
         result[uid] = {
             "name": p["name"],
-            "fee": fee,
+            "fee": charged_fee,
             "paid": paid_amount,
             "owe": owe,
             "paid_items": paid_items.get(uid, []),
             "fee_items": items,
+            "subsidy": subsidy,
         }
     return result
