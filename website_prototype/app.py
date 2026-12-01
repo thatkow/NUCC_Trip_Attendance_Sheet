@@ -3427,6 +3427,27 @@ class Handler(BaseHTTPRequestHandler):
             cur.execute("DELETE FROM ledger_entries WHERE id = %s", (entry_id,))
         return redirect(self, "/accounting/ledger?msg=deleted")
 
+    @staticmethod
+    def _longest_common_prefix(strings):
+        if not strings:
+            return ""
+        shortest = min(strings, key=len)
+        for i, ch in enumerate(shortest):
+            if any(s[i] != ch for s in strings):
+                return shortest[:i]
+        return shortest
+
+    def _suggest_bank_alias(self, descriptions):
+        """Guesses a member's bank_name_aliases entry from the descriptions
+        of transactions already assigned to them: the free text after the
+        name varies transaction to transaction (purpose, date, etc.), so
+        the longest common prefix across them isolates the stable "Fast
+        transfer from <name>" part -- strip that literal lead-in and
+        what's left is just the name."""
+        prefix = self._longest_common_prefix(descriptions)
+        prefix = re.sub(r"^fast transfer from ", "", prefix, flags=re.IGNORECASE)
+        return prefix.strip()
+
     def handle_accounting_users_page(self, conn, user, success=None):
         self._require_treasurer(user)
         if not success:
@@ -3436,6 +3457,10 @@ class Handler(BaseHTTPRequestHandler):
         with conn.cursor() as cur:
             cur.execute("SELECT id, name, email, bank_name_aliases FROM users ORDER BY name")
             members = cur.fetchall()
+            cur.execute("SELECT user_id, description FROM bank_transactions WHERE user_id IS NOT NULL")
+            descriptions_by_user = {}
+            for row in cur.fetchall():
+                descriptions_by_user.setdefault(row["user_id"], []).append(row["description"])
 
         success_html = f'<p style="color:#15803d;">{html.escape(success)}</p>' if success else ""
         member_rows = "".join(
@@ -3443,8 +3468,16 @@ class Handler(BaseHTTPRequestHandler):
               <td>{html.escape(m['name'])}</td>
               <td class="muted">{html.escape(m['email'] or '')}</td>
               <td>
-                <input name="aliases_{m['id']}" value="{html.escape(m['bank_name_aliases'] or '')}"
-                       placeholder="e.g. Andrew Kowalczyk, A Kowalczyk" style="min-width:260px;">
+                <div style="display:flex; gap:0.5em; align-items:center;">
+                  <input name="aliases_{m['id']}" id="aliases-input-{m['id']}" value="{html.escape(m['bank_name_aliases'] or '')}"
+                         placeholder="e.g. Andrew Kowalczyk, A Kowalczyk" style="min-width:260px; flex:1;"
+                         oninput="aliasFieldChanged({m['id']})">
+                  <button type="button" class="btn" id="aliases-clear-{m['id']}" style="display:none; flex:0 0 auto;"
+                          onclick="document.getElementById('aliases-input-{m['id']}').value = ''; aliasFieldChanged({m['id']});">Clear</button>
+                  <button type="button" class="btn" id="aliases-suggest-{m['id']}" style="display:none; flex:0 0 auto;"
+                          data-suggestion="{html.escape(self._suggest_bank_alias(descriptions_by_user.get(m['id'], [])))}"
+                          onclick="var inp = document.getElementById('aliases-input-{m['id']}'); inp.value = this.dataset.suggestion; aliasFieldChanged({m['id']});">Suggest</button>
+                </div>
               </td>
             </tr>"""
             for m in members
@@ -3453,17 +3486,29 @@ class Handler(BaseHTTPRequestHandler):
         body = f"""
         {self._accounting_header("users")}
         {success_html}
-        <div class="card">
+        <div class="card" style="padding-bottom:4.5em;">
         <p class="muted">Comma-separated name(s) each member appears as in bank transaction descriptions
         (usually right after "From"/"To" in the bank's export). Used to auto-match imported transactions to them.</p>
-        <form method="post" action="/accounting/users/bulk-update">
+        <form method="post" action="/accounting/users/bulk-update" id="bulk-aliases-form">
         <table>
           <tr><th>Name</th><th>Email</th><th>Bank transaction name(s)</th></tr>
           {member_rows}
         </table>
-        <button type="submit" class="btn-primary" style="margin-top:1em;">Save all changes</button>
         </form>
+        <button type="submit" form="bulk-aliases-form" class="btn-primary"
+                style="position:fixed; bottom:1.5em; right:1.5em; z-index:50; box-shadow:0 2px 10px rgba(0,0,0,0.25);">
+          Save all changes
+        </button>
         </div>
+        <script>
+          function aliasFieldChanged(id) {{
+            var hasValue = document.getElementById('aliases-input-' + id).value.trim() !== '';
+            var suggestBtn = document.getElementById('aliases-suggest-' + id);
+            document.getElementById('aliases-clear-' + id).style.display = hasValue ? 'inline-block' : 'none';
+            suggestBtn.style.display = (!hasValue && suggestBtn.dataset.suggestion) ? 'inline-block' : 'none';
+          }}
+          {"".join(f"aliasFieldChanged({m['id']});" for m in members)}
+        </script>
         """
         self._send_html(render_page("Member bank names", body, user))
 
