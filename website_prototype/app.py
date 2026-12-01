@@ -4935,7 +4935,12 @@ class Handler(BaseHTTPRequestHandler):
             consumers = consumers_by_contribution.get(c["id"], [])
             c["consumed_by_ids"] = [r["user_id"] for r in consumers]
             c["consumed_by_names"] = [r["name"] for r in consumers]
-            accounting_contributions.append(dict(c))
+            c = dict(c)
+            if c["contributor_name"] == "Club account":
+                # the club is covering this cost directly -- it reduces the
+                # shared pool rather than adding to what members owe
+                c["amount"] = -c["amount"]
+            accounting_contributions.append(c)
 
         flat_rate_overrides = {p["id"]: p["flat_rate_override"] for p in participants if p["flat_rate_override"] is not None}
         return accounting.compute_event_accounting(
@@ -5050,6 +5055,9 @@ class Handler(BaseHTTPRequestHandler):
             consumers = consumers_by_contribution.get(c["id"], [])
             c["consumed_by_ids"] = [r["user_id"] for r in consumers]
             c["consumed_by_names"] = [r["name"] for r in consumers]
+
+        club_contributions = [c for c in contributions if c["contributor_name"] == "Club account"]
+        contributions = [c for c in contributions if c["contributor_name"] != "Club account"]
 
         for g in gear_uses:
             consumers = consumers_by_contribution.get(g["id"], [])
@@ -5173,6 +5181,22 @@ class Handler(BaseHTTPRequestHandler):
               </div>''' if c['contributor_id'] == viewer['id'] or event['host_id'] == viewer['id'] or viewer.get('is_admin') else ''}</td>
             </tr>"""
             for c in contributions
+        )
+
+        club_contribution_rows = "".join(
+            f"""<tr>
+              <td>{c['created_at']:%d %b}</td>
+              <td>{html.escape(c['description'])}</td>
+              <td>{self._consumed_by_cell(c['consumed_by_ids'], c['consumed_by_names'], all_signed_up)}</td>
+              <td>{money(c['amount'])}</td>
+              <td>{f'''<div style="display:flex; align-items:center; gap:0.5em;">
+                <a class="btn" style="padding:0.2em 0.6em;" href="{base}/contributions/{c["id"]}/edit">Edit</a>
+                <form class="inline" method="post" action="{base}/contributions/{c["id"]}/delete" onsubmit="return confirm('Delete this contribution?');">
+                  <button type="submit" class="btn" style="padding:0.2em 0.6em;">Delete</button>
+                </form>
+              </div>''' if is_host or viewer.get('is_admin') else ''}</td>
+            </tr>"""
+            for c in club_contributions
         )
 
         can_pick_contributor = is_host or bool(viewer.get("is_admin"))
@@ -5345,6 +5369,16 @@ class Handler(BaseHTTPRequestHandler):
           {contribution_rows or '<tr><td colspan="7">None yet</td></tr>'}
         </table>
         </div>
+
+        {f'''<div class="card">
+        <h3>Club contribution</h3>
+        <p class="muted">Costs the club covers directly rather than a member fronting them -- these reduce the shared
+        pool instead of adding to what members owe.</p>
+        <table>
+          <tr><th>Date</th><th>Description</th><th>Consumed by</th><th>Amount</th><th></th></tr>
+          {club_contribution_rows}
+        </table>
+        </div>''' if club_contributions else ''}
 
         <dialog id="contribution-choice-dialog" style="border:none; border-radius:8px; padding:0; max-width:360px; width:90%;">
           <div class="card" style="margin:0; box-shadow:none; border:none;">
