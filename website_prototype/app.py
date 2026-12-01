@@ -4055,7 +4055,7 @@ class Handler(BaseHTTPRequestHandler):
         """
         self._send_html(render_page("Trips", body, user))
 
-    def _render_event_form(self, action, heading, submit_label, global_distance_formula, event=None, is_new=False, gear_rates=None, catalog_checklist_items=None, required_checklist_ids=None):
+    def _render_event_form(self, action, heading, submit_label, global_distance_formula, event=None, is_new=False, gear_rates=None, catalog_checklist_items=None, required_checklist_ids=None, all_users=None, current_user_id=None):
         """Shared form for both creating and editing an event. `event` (a dict
         of current values) is provided when editing, to pre-fill the fields.
         `gear_rates` (this event's effective rates, from
@@ -4083,11 +4083,23 @@ class Handler(BaseHTTPRequestHandler):
             for key, label in SIGNUP_MODE_LABELS.items()
         )
 
+        selected_host_id = event["host_id"] if event else current_user_id
+        host_section = ""
+        if all_users is not None:
+            host_options = "".join(
+                f'<option value="{u["id"]}"{" selected" if u["id"] == selected_host_id else ""}>{html.escape(u["name"])}</option>'
+                for u in all_users
+            )
+            host_section = f"""<label>Host
+              <select name="host_id">{host_options}</select>
+            </label>"""
+
         body = f"""
         <div class="card">
         <h1>{html.escape(heading)}</h1>
         <form method="post" action="{action}">
           <label>Title<input id="event-title-input" name="title" required value="{title_val}"></label>
+          {host_section}
           <label>Description
             <textarea name="description" id="description">{description_val}</textarea>
           </label>
@@ -4198,14 +4210,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_event_new_form(self, conn, user):
         self._require_login(user)
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, name FROM users ORDER BY name")
+            all_users = list(cur.fetchall())
         body = self._render_event_form(
             "/events/new", "New trip", "Create trip", self._get_distance_formula(conn), is_new=True,
             catalog_checklist_items=self._get_checklist_items(conn),
+            all_users=all_users, current_user_id=user["id"],
         )
         self._send_html(render_page("New trip", body, user))
 
     def handle_event_new_submit(self, conn, user, form):
         self._require_login(user)
+        host_id_raw = form.get("host_id", "").strip()
+        host_id = user["id"]
+        if host_id_raw and host_id_raw.isdigit():
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM users WHERE id = %s", (int(host_id_raw),))
+                if cur.fetchone():
+                    host_id = int(host_id_raw)
         title = form.get("title", "").strip()
         description = form.get("description", "").strip() or None
         location = form.get("location", "").strip()
@@ -4243,7 +4266,7 @@ class Handler(BaseHTTPRequestHandler):
                 INSERT INTO events (host_id, title, description, picture_url, date_start, date_end, location, location_label, signup_mode, participant_limit, distance_formula)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                (user["id"], title, description, picture_url, date_start, date_end, location, location_label, signup_mode, participant_limit, distance_formula_override),
+                (host_id, title, description, picture_url, date_start, date_end, location, location_label, signup_mode, participant_limit, distance_formula_override),
             )
             event_id = cur.lastrowid
             if attending:
