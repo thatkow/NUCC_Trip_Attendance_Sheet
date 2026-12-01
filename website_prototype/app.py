@@ -3171,10 +3171,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_accounting_ledger_submit(self, conn, user, form):
         self._require_treasurer(user)
-        ongoing = bool(form.get("ongoing"))
         entry_date = form.get("entry_date", "").strip()
         description = form.get("description", "").strip()
         entry_type = form.get("type") if form.get("type") in ("expense", "income") else "expense"
+        ongoing = bool(form.get("ongoing")) and entry_type == "income"  # ongoing is income-only
         amount_raw = form.get("amount", "").strip()
         external_link = form.get("external_link", "").strip() or None
         image_data = form.get("image_data", "").strip()
@@ -3246,12 +3246,12 @@ class Handler(BaseHTTPRequestHandler):
               <a href="#" id="ledger-date-today" style="white-space:nowrap; {'display:none;' if is_ongoing else ''}">Today</a>
             </div>
           </label>
-          <label style="display:flex; align-items:center; gap:0.4em;">
+          <label id="ledger-ongoing-section" style="display:{'flex' if entry_type == 'income' else 'none'}; align-items:center; gap:0.4em;">
             <input type="checkbox" name="ongoing" id="ledger-ongoing-input" value="1" style="width:auto; margin:0;" {"checked" if is_ongoing else ""} onchange="ledgerOngoingChanged()">
             Ongoing
             <span class="info-tooltip">
               <button type="button" class="info-icon" style="border:none; background:none; cursor:pointer; color:var(--fb-blue); font-size:1em; padding:0 0.2em;">&#9432;</button>
-              <span class="info-tooltip-content">No fixed date or amount -- a continuous/recurring stream to link
+              <span class="info-tooltip-content" style="left:0; transform:none; width:260px; max-width:70vw;">No fixed date or amount -- a continuous/recurring stream to link
               transactions to over time, e.g. a funding arrangement, rather than a one-off figure.</span>
             </span>
           </label>
@@ -3280,6 +3280,12 @@ class Handler(BaseHTTPRequestHandler):
           document.getElementById('ledger-member-section').style.display = isIncome ? 'none' : 'block';
           document.getElementById('ledger-member-input').required = !isIncome && !document.getElementById('ledger-ongoing-input').checked;
           document.getElementById('ledger-amount-label').firstChild.textContent = isIncome ? 'Amount ($)' : 'Reimbursement amount ($)';
+          document.getElementById('ledger-ongoing-section').style.display = isIncome ? 'flex' : 'none';
+          if (!isIncome && document.getElementById('ledger-ongoing-input').checked) {{
+            document.getElementById('ledger-ongoing-input').checked = false;
+            ledgerOngoingChanged();
+            return;
+          }}
         }}
         ledgerTypeChanged();
 
@@ -3444,10 +3450,10 @@ class Handler(BaseHTTPRequestHandler):
         if not entry:
             return redirect(self, "/accounting/ledger")
 
-        ongoing = bool(form.get("ongoing"))
         entry_date = form.get("entry_date", "").strip()
         description = form.get("description", "").strip()
         entry_type = form.get("type") if form.get("type") in ("expense", "income") else "expense"
+        ongoing = bool(form.get("ongoing")) and entry_type == "income"  # ongoing is income-only
         amount_raw = form.get("amount", "").strip()
         external_link = form.get("external_link", "").strip() or None
         image_data = form.get("image_data", "").strip()
