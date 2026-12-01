@@ -143,7 +143,10 @@ PAGE_TEMPLATE = """<!doctype html>
   .trip-list {{ padding: 0; }}
   .trip-row {{ position: relative; display: flex; gap: 1em; padding: 1em 0; }}
   .cancelled-badge {{ display: inline-block; background: var(--fb-red); color: #fff; font-size: 0.65em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 0.2em 0.5em; border-radius: 4px; vertical-align: middle; }}
-  .trip-row .cancelled-badge {{ position: absolute; top: 1em; right: 0; background: var(--fb-muted); }}
+  .trip-row .status-badges {{ position: absolute; top: 1em; right: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 0.3em; }}
+  .trip-row .cancelled-badge {{ background: var(--fb-muted); }}
+  .trip-row .amending-badge {{ background: #b45309; }}
+  .trip-row .lodged-badge {{ background: #15803d; }}
   .trip-row:last-child {{ padding-bottom: 0.2em; }}
   .trip-row:first-child {{ padding-top: 0.2em; }}
   .trip-row .thumb {{ width: 96px; height: 96px; object-fit: cover; border-radius: 8px; flex-shrink: 0; display: block; background: #ced0d4; }}
@@ -4060,6 +4063,13 @@ class Handler(BaseHTTPRequestHandler):
         def render_row(e, show_actions):
             going_word = "going" if show_actions else "went"
             limit_text = f"{e['approved_count']} / {e['participant_limit']} {going_word}" if e["participant_limit"] else f"{e['approved_count']} {going_word}"
+            status_badge = ""
+            if e["lodged_at"]:
+                diffs = self._get_event_lodgement_diffs(conn, e["id"])
+                status_badge = (
+                    '<span class="cancelled-badge amending-badge">Amending</span>' if diffs
+                    else '<span class="cancelled-badge lodged-badge">Lodged</span>'
+                )
             location_display, _, _ = location_info(e["location"], e.get("location_label"))
             if location_display == "View location on Google Maps":
                 location_display = ""
@@ -4096,7 +4106,10 @@ class Handler(BaseHTTPRequestHandler):
 
             return f"""
             <div class="trip-row">
-              {'<span class="cancelled-badge">Cancelled</span>' if e['cancelled_at'] else ''}
+              <div class="status-badges">
+                {'<span class="cancelled-badge">Cancelled</span>' if e['cancelled_at'] else ''}
+                {status_badge}
+              </div>
               {picture}
               <div class="trip-body">
                 <a class="trip-row-link" href="/events/{e['id']}">
