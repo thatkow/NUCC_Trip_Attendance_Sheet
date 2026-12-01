@@ -5346,7 +5346,7 @@ class Handler(BaseHTTPRequestHandler):
         body = f"""
         <p>{back_link}</p>
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6em;">
-          <h1 style="margin:0;">{html.escape(event['title'])} &mdash; Contributions and Gear Hire</h1>
+          <h1 style="margin:0;">{html.escape(event['title'])} ({event['date_start']:%d %b %Y}) &mdash; Contributions and Gear Hire</h1>
           <div style="display:flex; gap:0.5em; align-items:center;">{share_section}{flat_rate_section}{lodge_section}</div>
         </div>
         {self._contributions_intro_note()}
@@ -5456,7 +5456,7 @@ class Handler(BaseHTTPRequestHandler):
           </div>
         </dialog>
         """
-        self._send_html(render_page(f"{event['title']} — Contributions and Gear Hire", body, user))
+        self._send_html(render_page(f"{event['title']} ({event['date_start']:%d %b %Y}) — Contributions and Gear Hire", body, user))
 
     def _render_paid_by_field(self, is_host, current_user, all_signed_up, current_contributor_id=None):
         """Only the host can log a contribution on behalf of another trip
