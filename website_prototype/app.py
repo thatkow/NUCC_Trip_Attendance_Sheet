@@ -5046,27 +5046,41 @@ class Handler(BaseHTTPRequestHandler):
                 for p in approved_participants
             )
             flat_rate_section = f"""
-            <div class="card">
-            <h3>Fee mode {self._flat_rate_info_tooltip()}</h3>
-            <form method="post" action="{base}/flat-rate">
-              <select name="fee_mode" onchange="feeModeChanged()" style="margin-bottom:0.8em;">
-                <option value="redistribution"{"" if is_flat_mode else " selected"}>Redistribution -- each person's share of the pooled costs</option>
-                <option value="flat"{" selected" if is_flat_mode else ""}>Flat rate -- everyone pays a fixed amount, club absorbs the gap</option>
-              </select>
-              <div id="flat-rate-config" style="display:{'block' if is_flat_mode else 'none'};">
-                <label>Flat rate per person ($)
-                  <input type="number" step="0.01" min="0" name="flat_rate" placeholder="e.g. 50.00"
-                         value="{flat_rate_val if flat_rate_val is not None else ''}" style="width:200px;">
-                </label>
-                {f'''<p class="muted" style="margin-top:0.6em;">Per-person override (blank = use the flat rate above):</p>
-                <table style="width:auto;">
-                  <tr><th style="text-align:left;">Name</th><th style="text-align:left;">Override ($)</th></tr>
-                  {override_rows}
-                </table>''' if approved_participants else ''}
+            <button type="button" class="btn" onclick="document.getElementById('fee-mode-dialog').showModal()">Fee mode</button>
+            <dialog id="fee-mode-dialog" style="border:none; border-radius:8px; padding:0; max-width:420px; width:90%;">
+              <div class="card" style="margin:0; box-shadow:none; border:none;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <h3 style="margin:0;">Fee mode {self._flat_rate_info_tooltip()}</h3>
+                  <button type="button" class="btn" onclick="document.getElementById('fee-mode-dialog').close()">&times;</button>
+                </div>
+                <form method="post" action="{base}/flat-rate">
+                  <select name="fee_mode" onchange="feeModeChanged()" style="margin-bottom:0.8em;">
+                    <option value="redistribution"{"" if is_flat_mode else " selected"}>Redistribution -- each person's share of the pooled costs</option>
+                    <option value="flat"{" selected" if is_flat_mode else ""}>Flat rate -- everyone pays a fixed amount, club absorbs the gap</option>
+                  </select>
+                  <div id="flat-rate-config" style="display:{'block' if is_flat_mode else 'none'};">
+                    <label>Flat rate per person ($)
+                      <input type="number" step="0.01" min="0" name="flat_rate" placeholder="e.g. 50.00"
+                             value="{flat_rate_val if flat_rate_val is not None else ''}" style="width:200px;">
+                    </label>
+                    {f'''<p class="muted" style="margin-top:0.6em;">Per-person override (blank = use the flat rate above):</p>
+                    <table style="width:auto;">
+                      <tr><th style="text-align:left;">Name</th><th style="text-align:left;">Override ($)</th></tr>
+                      {override_rows}
+                    </table>''' if approved_participants else ''}
+                  </div>
+                  <button type="submit" class="btn-primary" style="margin-top:0.8em;">Save</button>
+                </form>
               </div>
-              <button type="submit" class="btn-primary" style="margin-top:0.8em;">Save</button>
-            </form>
-            </div>
+              <script>
+                (function() {{
+                  var dialog = document.getElementById('fee-mode-dialog');
+                  dialog.addEventListener('click', function(e) {{
+                    if (e.target === dialog) dialog.close();
+                  }});
+                }})();
+              </script>
+            </dialog>
             <script>
               function feeModeChanged() {{
                 var flat = document.querySelector('select[name="fee_mode"]').value === 'flat';
@@ -5237,12 +5251,11 @@ class Handler(BaseHTTPRequestHandler):
         <p>{back_link}</p>
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6em;">
           <h1 style="margin:0;">{html.escape(event['title'])} &mdash; Contributions and Gear Hire</h1>
-          <div style="display:flex; gap:0.5em; align-items:center;">{share_section}{lodge_section}</div>
+          <div style="display:flex; gap:0.5em; align-items:center;">{share_section}{flat_rate_section}{lodge_section}</div>
         </div>
         {self._contributions_intro_note()}
         {lodge_note}
         {error_html}
-        {flat_rate_section}
 
         <div class="card">
         <h3>Who owes what</h3>
