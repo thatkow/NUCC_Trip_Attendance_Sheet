@@ -5137,7 +5137,7 @@ class Handler(BaseHTTPRequestHandler):
 
         gear_participant_options = "".join(
             f'<option value="{s["id"]}">{html.escape(s["name"])}</option>'
-            for s in ([{"id": viewer["id"], "name": "Myself"}] + [s for s in all_signed_up if s["id"] != viewer["id"]] if is_host
+            for s in ([{"id": viewer["id"], "name": "Myself"}] + [s for s in all_signed_up if s["id"] != viewer["id"]] if can_pick_contributor
                       else [{"id": viewer["id"], "name": "Myself"}])
         )
         default_gear = next((g for g in gear_rates if g.get("is_default")), gear_rates[0] if gear_rates else None)
@@ -5151,7 +5151,7 @@ class Handler(BaseHTTPRequestHandler):
             <select name="gear_type_id" id="gear-type-select" required onchange="document.getElementById('gear-desc-hint').textContent = this.options[this.selectedIndex].dataset.description || '';">{gear_type_options}</select>
           </label>
           <p class="muted" id="gear-desc-hint" style="margin-top:-0.4em;">{html.escape((default_gear or {}).get("description") or "")}</p>
-          {f'<label>For<select name="participant_id">{gear_participant_options}</select></label>' if is_host else ''}
+          {f'<label>For<select name="participant_id">{gear_participant_options}</select></label>' if can_pick_contributor else ''}
           <button type="submit" class="btn-primary">Add</button>
         </form>
         """ if gear_rates else '<p class="muted">No gear types configured for this trip.</p>'
@@ -5721,7 +5721,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
-        is_host = event["host_id"] == viewer["id"]
+        can_pick_contributor = event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))
 
         gear_type_id_raw = form.get("gear_type_id", "").strip()
         if not gear_type_id_raw:
@@ -5729,7 +5729,7 @@ class Handler(BaseHTTPRequestHandler):
         gear_type_id = int(gear_type_id_raw)
 
         participant_id_raw = form.get("participant_id", "").strip()
-        participant_id = int(participant_id_raw) if is_host and participant_id_raw else viewer["id"]
+        participant_id = int(participant_id_raw) if can_pick_contributor and participant_id_raw else viewer["id"]
 
         with conn.cursor() as cur:
             cur.execute(
