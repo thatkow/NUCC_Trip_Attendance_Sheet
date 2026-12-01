@@ -4336,11 +4336,14 @@ class Handler(BaseHTTPRequestHandler):
         with conn.cursor() as cur:
             cur.execute("SELECT checklist_item_id FROM event_checklist_items WHERE event_id = %s", (event_id,))
             required_checklist_ids = {r["checklist_item_id"] for r in cur.fetchall()}
+            cur.execute("SELECT id, name FROM users ORDER BY name")
+            all_users = list(cur.fetchall())
 
         body = self._render_event_form(
             f"/events/{event_id}/edit", f"Edit: {event['title']}", "Save changes",
             self._get_distance_formula(conn), event=event, gear_rates=self._resolve_event_gear_rates(conn, event_id),
             catalog_checklist_items=self._get_checklist_items(conn), required_checklist_ids=required_checklist_ids,
+            all_users=all_users, current_user_id=user["id"],
         )
         self._send_html(render_page("Edit trip", body, user))
 
@@ -4387,16 +4390,23 @@ class Handler(BaseHTTPRequestHandler):
 
         gear_types = self._get_gear_types(conn)
         checklist_item_ids = self._parse_checklist_form_submission(conn, form)
+        host_id = event["host_id"]
+        host_id_raw = form.get("host_id", "").strip()
+        if host_id_raw and host_id_raw.isdigit():
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM users WHERE id = %s", (int(host_id_raw),))
+                if cur.fetchone():
+                    host_id = int(host_id_raw)
         with conn.cursor() as cur:
             cur.execute(
                 """
                 UPDATE events
                 SET title = %s, description = %s, picture_url = %s, date_start = %s,
                     date_end = %s, location = %s, location_label = %s, signup_mode = %s, participant_limit = %s,
-                    distance_formula = %s
+                    distance_formula = %s, host_id = %s
                 WHERE id = %s
                 """,
-                (title, description, picture_url, date_start, date_end, location, location_label, signup_mode, participant_limit, distance_formula_override, event_id),
+                (title, description, picture_url, date_start, date_end, location, location_label, signup_mode, participant_limit, distance_formula_override, host_id, event_id),
             )
             for gear_type in gear_types:
                 rate_raw = form.get(f"gear_rate_{gear_type['id']}", "").strip()
