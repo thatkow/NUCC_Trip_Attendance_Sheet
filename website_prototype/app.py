@@ -796,6 +796,10 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 return self.handle_admin_page_delete(conn, user, m.group(1))
 
+            m = re.fullmatch(r"/admin/users/(\d+)/update", path)
+            if m:
+                return self.handle_admin_user_update(conn, user, int(m.group(1)), form)
+
             m = re.fullmatch(r"/admin/users/(\d+)/toggle-admin", path)
             if m:
                 return self.handle_toggle_admin(conn, user, int(m.group(1)))
@@ -1681,8 +1685,13 @@ class Handler(BaseHTTPRequestHandler):
             return ", ".join(roles) if roles else "User"
         member_rows = "".join(
             f"""<tr>
-              <td>{html.escape(m['name'])}</td>
-              <td>{html.escape(m['email'] or '')}</td>
+              <td>
+                <form class="inline" method="post" id="member-form-{m['id']}" action="/admin/users/{m['id']}/update" style="display:flex; gap:0.4em;">
+                  <input name="name" value="{html.escape(m['name'])}" required style="min-width:140px;">
+                  <input name="email" type="email" value="{html.escape(m['email'] or '')}" placeholder="(no email -- guest account)" style="min-width:200px;">
+                  <button type="submit" class="btn" style="padding:0.3em 0.6em;">Save</button>
+                </form>
+              </td>
               <td>{role_label(m)}</td>
               <td>{f"{m['membership_expiry']:%d %b %Y}" if m['membership_expiry'] else '<span class="muted">&mdash;</span>'}</td>
               <td style="white-space:nowrap;">
@@ -1707,12 +1716,26 @@ class Handler(BaseHTTPRequestHandler):
         <p class="muted">{len(members)} member{'' if len(members) == 1 else 's'}</p>
         <div class="card" style="overflow-x:auto;">
         <table>
-          <tr><th>Name</th><th>Email</th><th>Role</th><th>Membership expiry</th><th></th></tr>
+          <tr><th>Name / email</th><th>Role</th><th>Membership expiry</th><th></th></tr>
           {member_rows}
         </table>
         </div>
         """
         self._send_html(render_page("Members", body, user))
+
+    def handle_admin_user_update(self, conn, user, target_user_id, form):
+        """Edits a member's name/email -- mainly for filling in an email
+        later on a guest account created without one (see handle_event_guest_add)."""
+        self._require_admin(user)
+        name = form.get("name", "").strip()
+        email = form.get("email", "").strip().lower() or None
+        if name:
+            with conn.cursor() as cur:
+                try:
+                    cur.execute("UPDATE users SET name = %s, email = %s WHERE id = %s", (name, email, target_user_id))
+                except pymysql.err.IntegrityError:
+                    pass  # someone else already has this email
+        redirect(self, "/admin/members")
 
     def handle_toggle_admin(self, conn, user, target_user_id):
         self._require_admin(user)
@@ -4600,7 +4623,7 @@ class Handler(BaseHTTPRequestHandler):
                   fee split and show up everywhere a regular participant would.</p>
                   <form method="post" action="/events/{event_id}/guests" style="display:flex; flex-direction:column; gap:0.5em;">
                     <input name="name" placeholder="Full name" required style="width:100%;">
-                    <input name="email" type="email" placeholder="Email" required style="width:100%;">
+                    <input name="email" type="email" placeholder="Email (optional)" style="width:100%;">
                     <div style="display:flex; gap:0.5em;">
                       <button type="submit" class="btn-primary" style="flex:1;">Create</button>
                       <button type="submit" name="add_another" value="1" class="btn" style="flex:1;">Create &amp; add another</button>
@@ -5887,9 +5910,9 @@ class Handler(BaseHTTPRequestHandler):
         if event["host_id"] != user["id"] and not user.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can add guests.</h1>", user), status=403)
         name = form.get("name", "").strip()
-        email = form.get("email", "").strip().lower()
+        email = form.get("email", "").strip().lower() or None
         reopen = "?add_participant=1" if form.get("add_another") else ""
-        if name and email:
+        if name:
             with conn.cursor() as cur:
                 try:
                     cur.execute("INSERT INTO users (name, email) VALUES (%s, %s)", (name, email))
