@@ -3072,7 +3072,12 @@ class Handler(BaseHTTPRequestHandler):
 
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, event_id, description, amount, created_at FROM event_fee_lodgements WHERE user_id = %s ORDER BY id",
+                """
+                SELECT l.id, l.event_id, l.description, l.amount, l.created_at, e.date_start AS event_date
+                FROM event_fee_lodgements l
+                LEFT JOIN events e ON e.id = l.event_id
+                WHERE l.user_id = %s ORDER BY l.id
+                """,
                 (target_user_id,),
             )
             lodgements = list(cur.fetchall())
@@ -3097,9 +3102,12 @@ class Handler(BaseHTTPRequestHandler):
         # (lodgements are id-ordered, so a reversal always precedes its
         # matching revision).
         for lodgement in lodgements:
+            description = lodgement["description"]
+            if lodgement.get("event_date"):
+                description = f"{description} ({lodgement['event_date']:%d %b %Y})"
             entries.append({
                 "date": lodgement["created_at"],
-                "description": lodgement["description"],
+                "description": description,
                 "event_id": lodgement["event_id"],
                 "due": lodgement["amount"],
                 "transaction": None,
