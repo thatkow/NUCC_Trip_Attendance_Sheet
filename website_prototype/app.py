@@ -4577,7 +4577,7 @@ class Handler(BaseHTTPRequestHandler):
                 </div>
                 <div id="existing-member-section">
                   <label>Find a member
-                    <input id="existing-member-input" list="existing-member-options" autocomplete="off"
+                    <input id="existing-member-input" list="existing-member-options" autocomplete="off" autofocus
                            placeholder="{"Type a name&hellip;" if addable_users else "No members left to add"}"
                            {"disabled" if not addable_users else ""} style="width:100%;">
                     <datalist id="existing-member-options">
@@ -4717,7 +4717,7 @@ class Handler(BaseHTTPRequestHandler):
             <div class="card">
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <h3 style="margin:0;">Participants</h3>
-                {f'<button type="button" class="btn-primary" title="Add a participant" onclick="document.getElementById(\'add-guest-dialog\').showModal()" style="width:2.2em; height:2.2em; border-radius:50%; padding:0; font-size:1.2em; line-height:1;">+</button>' if is_host or (user and user.get("is_admin")) else ''}
+                {f'<button type="button" class="btn-primary" title="Add a participant" onclick="document.getElementById(\'add-guest-dialog\').showModal(); document.getElementById(\'existing-member-input\').focus();" style="width:2.2em; height:2.2em; border-radius:50%; padding:0; font-size:1.2em; line-height:1;">+</button>' if is_host or (user and user.get("is_admin")) else ''}
               </div>
               {guest_rows}
             </div>
@@ -4725,7 +4725,7 @@ class Handler(BaseHTTPRequestHandler):
         </div>
         {add_guest_dialog_html}
         {checklist_dialog_html}
-        {"<script>document.getElementById('add-guest-dialog').showModal();</script>" if (is_host or (user and user.get("is_admin"))) and parse_qs(urlparse(self.path).query).get("add_participant", [""])[0] == "1" else ""}
+        {"<script>document.getElementById('add-guest-dialog').showModal(); document.getElementById('existing-member-input').focus();</script>" if (is_host or (user and user.get("is_admin"))) and parse_qs(urlparse(self.path).query).get("add_participant", [""])[0] == "1" else ""}
         """
         self._send_html(render_page(event["title"], body, user))
 
