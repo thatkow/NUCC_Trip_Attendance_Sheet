@@ -3107,7 +3107,8 @@ class Handler(BaseHTTPRequestHandler):
             cur.execute("SELECT id, name FROM users ORDER BY name")
             all_users = list(cur.fetchall())
 
-        total = sum((e["amount"] for e in entries), Decimal("0"))
+        expense_total = sum((e["amount"] for e in entries if e["type"] != "income"), Decimal("0"))
+        income_total = sum((e["amount"] for e in entries if e["type"] == "income"), Decimal("0"))
         error_html = f'<p class="error">{html.escape(error)}</p>' if error else ""
         success_html = f'<p style="color:#15803d;">{html.escape(success)}</p>' if success else ""
 
@@ -3119,7 +3120,8 @@ class Handler(BaseHTTPRequestHandler):
                 {html.escape(e['description'])}
                 {f'<a href="{html.escape(e["external_link"])}" target="_blank" rel="noopener" style="margin-left:0.5em;">&#128279;</a>' if e.get('external_link') else ''}
               </td>
-              <td class="owe-positive" style="white-space:nowrap;">{money(e['amount'])}</td>
+              <td class="muted">{"Income" if e['type'] == 'income' else "Expense"}</td>
+              <td class="{'owe-negative' if e['type'] == 'income' else 'owe-positive'}" style="white-space:nowrap;">{money(e['amount'])}</td>
               <td>{html.escape(e['assigned_user_name']) if e.get('assigned_user_name') else '<em class="muted">Unassigned</em>'}</td>
               <td class="muted">{html.escape(e['created_by_name']) if e.get('created_by_name') else ''}</td>
               <td class="muted">{e['linked_count']} linked</td>
@@ -3143,13 +3145,15 @@ class Handler(BaseHTTPRequestHandler):
         {error_html}{success_html}
 
         <div class="card">
-        <p class="muted">Members who paid for something out of pocket (e.g. gear, with their own card) and are owed
-        that amount back by the club. Link a bank transaction to one of these from the Transactions page once
-        they've been paid back, to show it's been recognised.</p>
+        <p class="muted">Expenses: members who paid for something out of pocket (e.g. gear, with their own card) and
+        are owed that amount back by the club. Income: money received that isn't tied to a member (grants,
+        sponsorship, etc.). Link a bank transaction to one of these from the Transactions page once it's been paid
+        out/received, to show it's been recognised.</p>
         <table>
-          <tr><th>Date</th><th>Description</th><th>Reimbursement</th><th>Member</th><th>Added by</th><th></th><th></th></tr>
-          {entry_rows or '<tr><td colspan="7" class="muted">No entries yet.</td></tr>'}
-          <tr><th colspan="2" style="text-align:left;">Total</th><th>{money(total)}</th><th colspan="4"></th></tr>
+          <tr><th>Date</th><th>Description</th><th>Type</th><th>Amount</th><th>Member</th><th>Added by</th><th></th><th></th></tr>
+          {entry_rows or '<tr><td colspan="8" class="muted">No entries yet.</td></tr>'}
+          <tr><th colspan="3" style="text-align:left;">Expense total</th><th class="owe-positive">{money(expense_total)}</th><th colspan="4"></th></tr>
+          <tr><th colspan="3" style="text-align:left;">Income total</th><th class="owe-negative">{money(income_total)}</th><th colspan="4"></th></tr>
         </table>
         </div>
 
@@ -3169,14 +3173,19 @@ class Handler(BaseHTTPRequestHandler):
         self._require_treasurer(user)
         entry_date = form.get("entry_date", "").strip()
         description = form.get("description", "").strip()
+        entry_type = form.get("type") if form.get("type") in ("expense", "income") else "expense"
         amount_raw = form.get("amount", "").strip()
         external_link = form.get("external_link", "").strip() or None
         image_data = form.get("image_data", "").strip()
         user_id_raw = form.get("user_id", "").strip()
         assigned_user_id = int(user_id_raw) if user_id_raw else None
 
-        if not entry_date or not description or not amount_raw or not assigned_user_id:
+        if not entry_date or not description or not amount_raw:
             return redirect(self, "/accounting/ledger")
+        if entry_type == "expense" and not assigned_user_id:
+            return redirect(self, "/accounting/ledger")
+        if entry_type == "income":
+            assigned_user_id = None  # income isn't owed to a member
         try:
             amount = Decimal(amount_raw).quantize(Decimal("0.01"))
         except Exception:
@@ -3194,10 +3203,10 @@ class Handler(BaseHTTPRequestHandler):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO ledger_entries (entry_date, description, amount, external_link, image_url, user_id, created_by)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO ledger_entries (entry_date, description, type, amount, external_link, image_url, user_id, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                (entry_date, description, str(amount), external_link, image_url, assigned_user_id, user["id"]),
+                (entry_date, description, entry_type, str(amount), external_link, image_url, assigned_user_id, user["id"]),
             )
         return redirect(self, "/accounting/ledger?msg=added")
 
@@ -3207,6 +3216,7 @@ class Handler(BaseHTTPRequestHandler):
         amount_val = entry["amount"] if entry else ""
         link_val = html.escape(entry.get("external_link") or "") if entry else ""
         image_val = html.escape(entry.get("image_url") or "") if entry else ""
+        entry_type = entry.get("type", "expense") if entry else "expense"
         selected_user_id = entry.get("user_id") if entry else current_user_id
 
         user_options = ('<option value="" disabled selected hidden>Choose a member&hellip;</option>' if not selected_user_id else '') + "".join(
@@ -3216,6 +3226,12 @@ class Handler(BaseHTTPRequestHandler):
 
         return f"""
         <form method="post" action="{action}" id="ledger-form">
+          <label>Type
+            <select name="type" id="ledger-type-input" onchange="ledgerTypeChanged()">
+              <option value="expense" {"selected" if entry_type == "expense" else ""}>Expense (owed back to a member)</option>
+              <option value="income" {"selected" if entry_type == "income" else ""}>Income (money received, e.g. grants, sponsorship)</option>
+            </select>
+          </label>
           <label>Date
             <div style="display:flex; align-items:center; gap:0.6em;">
               <input type="date" name="entry_date" id="ledger-date-input" required value="{entry_date_val}" style="flex:1;">
@@ -3223,12 +3239,14 @@ class Handler(BaseHTTPRequestHandler):
             </div>
           </label>
           <label>Description<input name="description" required placeholder="e.g. New rope purchase" value="{description_val}"></label>
-          <label>Reimbursement amount ($)<input type="number" step="0.01" min="0.01" name="amount" required placeholder="e.g. 120.00" value="{amount_val}"></label>
-          <label>Purchased by member
-            <select name="user_id" required>{user_options}</select>
-          </label>
-          <p class="muted" style="margin-top:-0.4em;">The member who paid for this out of pocket (e.g. with their own
-          card) and is owed this amount back by the club.</p>
+          <label id="ledger-amount-label">Reimbursement amount ($)<input type="number" step="0.01" min="0.01" name="amount" required placeholder="e.g. 120.00" value="{amount_val}"></label>
+          <div id="ledger-member-section">
+            <label>Purchased by member
+              <select name="user_id" id="ledger-member-input" required>{user_options}</select>
+            </label>
+            <p class="muted" style="margin-top:-0.4em;">The member who paid for this out of pocket (e.g. with their own
+            card) and is owed this amount back by the club.</p>
+          </div>
           <label>External link (optional)<input type="url" name="external_link" placeholder="https://..." value="{link_val}"></label>
           <label>Image (optional)<input type="file" id="ledger-image-file" accept="image/*"></label>
           <img id="ledger-image-preview" src="{image_val}" style="max-width:160px; border-radius:6px; display:{'block' if image_val else 'none'}; margin-bottom:0.6em;">
@@ -3237,6 +3255,14 @@ class Handler(BaseHTTPRequestHandler):
         </form>
 
         <script>
+        function ledgerTypeChanged() {{
+          var isIncome = document.getElementById('ledger-type-input').value === 'income';
+          document.getElementById('ledger-member-section').style.display = isIncome ? 'none' : 'block';
+          document.getElementById('ledger-member-input').required = !isIncome;
+          document.getElementById('ledger-amount-label').firstChild.textContent = isIncome ? 'Amount ($)' : 'Reimbursement amount ($)';
+        }}
+        ledgerTypeChanged();
+
         function loadLedgerImageFile(file) {{
           if (!file) return;
           var reader = new FileReader();
@@ -3335,7 +3361,8 @@ class Handler(BaseHTTPRequestHandler):
         {f'<img src="{html.escape(entry["image_url"])}" style="max-width:320px; border-radius:8px; margin:1em 0; display:block;">' if entry.get('image_url') else ''}
         <table style="width:auto;">
           <tr><th style="text-align:left;">Date</th><td>{entry['entry_date']:%d %b %Y}</td></tr>
-          <tr><th style="text-align:left;">Reimbursement amount</th><td class="owe-positive">{money(entry['amount'])}</td></tr>
+          <tr><th style="text-align:left;">Type</th><td>{"Income" if entry['type'] == 'income' else "Expense"}</td></tr>
+          <tr><th style="text-align:left;">{"Amount" if entry['type'] == 'income' else "Reimbursement amount"}</th><td class="{'owe-negative' if entry['type'] == 'income' else 'owe-positive'}">{money(entry['amount'])}</td></tr>
           <tr><th style="text-align:left;">Purchased by</th><td>{html.escape(entry['assigned_user_name']) if entry.get('assigned_user_name') else '<em class="muted">Unassigned</em>'}</td></tr>
           <tr><th style="text-align:left;">Added by</th><td>{html.escape(entry['created_by_name']) if entry.get('created_by_name') else '<span class="muted">&mdash;</span>'}</td></tr>
           <tr><th style="text-align:left;">External link</th><td>{f'<a href="{html.escape(entry["external_link"])}" target="_blank" rel="noopener">{html.escape(entry["external_link"])}</a>' if entry.get('external_link') else '<span class="muted">&mdash;</span>'}</td></tr>
@@ -3385,14 +3412,19 @@ class Handler(BaseHTTPRequestHandler):
 
         entry_date = form.get("entry_date", "").strip()
         description = form.get("description", "").strip()
+        entry_type = form.get("type") if form.get("type") in ("expense", "income") else "expense"
         amount_raw = form.get("amount", "").strip()
         external_link = form.get("external_link", "").strip() or None
         image_data = form.get("image_data", "").strip()
         user_id_raw = form.get("user_id", "").strip()
         assigned_user_id = int(user_id_raw) if user_id_raw else None
 
-        if not entry_date or not description or not amount_raw or not assigned_user_id:
+        if not entry_date or not description or not amount_raw:
             return redirect(self, f"/accounting/ledger/{entry_id}/edit")
+        if entry_type == "expense" and not assigned_user_id:
+            return redirect(self, f"/accounting/ledger/{entry_id}/edit")
+        if entry_type == "income":
+            assigned_user_id = None  # income isn't owed to a member
         try:
             amount = Decimal(amount_raw).quantize(Decimal("0.01"))
         except Exception:
@@ -3413,11 +3445,11 @@ class Handler(BaseHTTPRequestHandler):
             cur.execute(
                 """
                 UPDATE ledger_entries
-                SET entry_date = %s, description = %s, amount = %s, external_link = %s,
+                SET entry_date = %s, description = %s, type = %s, amount = %s, external_link = %s,
                     image_url = %s, user_id = %s
                 WHERE id = %s
                 """,
-                (entry_date, description, str(amount), external_link, image_url, assigned_user_id, entry_id),
+                (entry_date, description, entry_type, str(amount), external_link, image_url, assigned_user_id, entry_id),
             )
         return redirect(self, f"/accounting/ledger/{entry_id}?msg=saved")
 

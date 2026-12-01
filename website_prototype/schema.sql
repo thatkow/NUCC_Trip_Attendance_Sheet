@@ -237,10 +237,11 @@ CREATE TABLE ledger_entries (
     id INT AUTO_INCREMENT PRIMARY KEY,
     entry_date DATE NOT NULL,
     description VARCHAR(512) NOT NULL,
-    amount DECIMAL(10,2) NOT NULL, -- always positive: what the club owes to reimburse the assigned member
+    type ENUM('expense','income') NOT NULL DEFAULT 'expense', -- expense: club owes the assigned member back; income: money received, usually not tied to any member
+    amount DECIMAL(10,2) NOT NULL, -- always positive
     external_link VARCHAR(1024) NULL,
     image_url VARCHAR(512) NULL,
-    user_id INT NULL, -- the member this entry should reconcile against (e.g. who bought the gear and is owed back)
+    user_id INT NULL, -- for an expense, the member this entry should reconcile against (e.g. who bought the gear and is owed back); usually NULL for income
     created_by INT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
