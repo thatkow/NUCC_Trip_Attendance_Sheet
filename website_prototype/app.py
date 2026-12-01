@@ -5156,9 +5156,10 @@ class Handler(BaseHTTPRequestHandler):
         </form>
         """ if gear_rates else '<p class="muted">No gear types configured for this trip.</p>'
 
+        can_lodge_fees = is_host or bool(viewer.get("is_admin"))
         lodge_section = ""
         lodge_note = ""
-        if is_host:
+        if can_lodge_fees:
             from_qs = "?from=accounting" if from_accounting else ""
             if not event["lodged_at"]:
                 lodge_section = f"""
@@ -5194,7 +5195,7 @@ class Handler(BaseHTTPRequestHandler):
               e.returnValue = '';
             });
             </script>"""
-            if is_host and event["lodged_at"] and diffs else ""
+            if can_lodge_fees and event["lodged_at"] and diffs else ""
         )
 
         share_section = ""
@@ -5799,7 +5800,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
-        if event["host_id"] != viewer["id"]:
+        if event["host_id"] != viewer["id"] and not viewer.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can do this.</h1>", user), status=403)
         if event["lodged_at"]:
             return self._fees_redirect(event_id, event_base)  # already lodged -- amend instead
@@ -5827,7 +5828,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
-        if event["host_id"] != viewer["id"]:
+        if event["host_id"] != viewer["id"] and not viewer.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can do this.</h1>", user), status=403)
         if not event["lodged_at"]:
             return self._fees_redirect(event_id, event_base)  # nothing lodged yet -- lodge instead
