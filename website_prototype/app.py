@@ -763,6 +763,10 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 return self.handle_gear_type_delete(conn, user, int(m.group(1)))
 
+            m = re.fullmatch(r"/admin/gear/(\d+)/default", path)
+            if m:
+                return self.handle_gear_type_set_default(conn, user, int(m.group(1)))
+
             if path == "/admin/checklist-items":
                 return self.handle_checklist_item_add(conn, user, form)
 
@@ -1257,7 +1261,7 @@ class Handler(BaseHTTPRequestHandler):
         "Horizontal Gear": $5, "Any members hired club horizontal gear
         (helmets, headtorches, etc.)."."""
         with conn.cursor() as cur:
-            cur.execute("SELECT id, name, rate, description FROM gear_types ORDER BY name")
+            cur.execute("SELECT id, name, rate, description, is_default FROM gear_types ORDER BY name")
             return list(cur.fetchall())
 
     def _seed_event_gear_rates(self, conn, event_id):
@@ -1277,7 +1281,7 @@ class Handler(BaseHTTPRequestHandler):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT gt.id, gt.name, gt.description, COALESCE(egr.rate, gt.rate) AS rate
+                SELECT gt.id, gt.name, gt.description, gt.is_default, COALESCE(egr.rate, gt.rate) AS rate
                 FROM gear_types gt
                 LEFT JOIN event_gear_rates egr ON egr.gear_type_id = gt.id AND egr.event_id = %s
                 ORDER BY gt.name
@@ -1507,6 +1511,14 @@ class Handler(BaseHTTPRequestHandler):
         gear_types = self._get_gear_types(conn)
         gear_rows = "".join(
             f"""<tr>
+              <td style="text-align:center;">
+                <form class="inline" method="post" action="/admin/gear/{g['id']}/default">
+                  <button type="submit" class="btn" title="{'This is the default gear option' if g['is_default'] else 'Make this the default gear option'}"
+                          style="padding:0.2em 0.5em; {'color:var(--fb-blue); border-color:var(--fb-blue);' if g['is_default'] else ''}" {"disabled" if g['is_default'] else ""}>
+                    {"&#9733;" if g['is_default'] else "&#9734;"}
+                  </button>
+                </form>
+              </td>
               <td><input name="name" form="gear-form-{g['id']}" value="{html.escape(g['name'])}" required></td>
               <td><input name="rate" form="gear-form-{g['id']}" type="number" step="0.01" min="0" value="{g['rate']}" style="width:100px;"></td>
               <td><input name="description" form="gear-form-{g['id']}" value="{html.escape(g['description'] or '')}" placeholder="When to charge this" style="min-width:240px;"></td>
@@ -1526,10 +1538,11 @@ class Handler(BaseHTTPRequestHandler):
         {self._admin_nav("/admin/gear")}
         <div class="card">
         <p class="muted">Club-wide gear and their default per-person rate (e.g. "Horizontal Gear": $5). A new
-        trip inherits these rates; the host can override them for their own trip from the trip's Edit page.</p>
+        trip inherits these rates; the host can override them for their own trip from the trip's Edit page. The
+        &#9733; marks which one is preselected when a member logs gear use.</p>
         <table>
-          <tr><th>Name</th><th>Rate ($/person)</th><th>Description</th><th></th></tr>
-          {gear_rows or '<tr><td colspan="4" class="muted">None yet.</td></tr>'}
+          <tr><th>Default</th><th>Name</th><th>Rate ($/person)</th><th>Description</th><th></th></tr>
+          {gear_rows or '<tr><td colspan="5" class="muted">None yet.</td></tr>'}
         </table>
         <form method="post" action="/admin/gear" style="display:flex; gap:0.5em; margin-top:1em;">
           <input name="name" placeholder="e.g. Wetsuit" required style="flex:1;">
@@ -2099,6 +2112,16 @@ class Handler(BaseHTTPRequestHandler):
         self._require_admin(user)
         with conn.cursor() as cur:
             cur.execute("DELETE FROM gear_types WHERE id = %s", (gear_type_id,))
+        redirect(self, "/admin/gear")
+
+    def handle_gear_type_set_default(self, conn, user, gear_type_id):
+        """Marks this gear type as the one preselected in the "log gear
+        use" form (see /events/<id>/contributions) -- at most one gear type
+        is ever the default, so clear the flag everywhere else first."""
+        self._require_admin(user)
+        with conn.cursor() as cur:
+            cur.execute("UPDATE gear_types SET is_default = 0")
+            cur.execute("UPDATE gear_types SET is_default = 1 WHERE id = %s", (gear_type_id,))
         redirect(self, "/admin/gear")
 
     def _get_checklist_items(self, conn):
@@ -5080,8 +5103,9 @@ class Handler(BaseHTTPRequestHandler):
             for s in ([{"id": viewer["id"], "name": "Myself"}] + [s for s in all_signed_up if s["id"] != viewer["id"]] if is_host
                       else [{"id": viewer["id"], "name": "Myself"}])
         )
+        default_gear = next((g for g in gear_rates if g.get("is_default")), gear_rates[0] if gear_rates else None)
         gear_type_options = "".join(
-            f'<option value="{g["id"]}" data-description="{html.escape(g["description"] or "")}">{html.escape(g["name"])} (${g["rate"]}/person)</option>'
+            f'<option value="{g["id"]}" data-description="{html.escape(g["description"] or "")}"{" selected" if default_gear and g["id"] == default_gear["id"] else ""}>{html.escape(g["name"])} (${g["rate"]}/person)</option>'
             for g in gear_rates
         )
         add_gear_use_form = f"""
@@ -5089,7 +5113,7 @@ class Handler(BaseHTTPRequestHandler):
           <label>Gear
             <select name="gear_type_id" id="gear-type-select" required onchange="document.getElementById('gear-desc-hint').textContent = this.options[this.selectedIndex].dataset.description || '';">{gear_type_options}</select>
           </label>
-          <p class="muted" id="gear-desc-hint" style="margin-top:-0.4em;">{html.escape(gear_rates[0]["description"] or "")}</p>
+          <p class="muted" id="gear-desc-hint" style="margin-top:-0.4em;">{html.escape((default_gear or {}).get("description") or "")}</p>
           {f'<label>For<select name="participant_id">{gear_participant_options}</select></label>' if is_host else ''}
           <button type="submit" class="btn-primary">Add</button>
         </form>

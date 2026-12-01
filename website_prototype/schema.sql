@@ -188,6 +188,7 @@ CREATE TABLE gear_types (
     name VARCHAR(255) NOT NULL UNIQUE,
     rate DECIMAL(10,2) NOT NULL,
     description VARCHAR(512) NULL, -- when to charge this, shown as a hint when logging gear use
+    is_default TINYINT(1) NOT NULL DEFAULT 0, -- preselected in the "log gear use" form; at most one row
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
