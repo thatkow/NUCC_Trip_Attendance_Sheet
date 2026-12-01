@@ -4427,7 +4427,7 @@ class Handler(BaseHTTPRequestHandler):
               {f'<a class="btn" href="/events/{event_id}/edit" style="flex:0 0 auto;">Edit</a>' if is_host else ''}
               {f'''<form class="inline" method="post" action="/events/{event_id}/cancel/toggle" style="flex:0 0 auto;" onsubmit="return confirm('{"Reinstate this trip?" if event["cancelled_at"] else "Cancel this trip? This blocks new signups and marks it cancelled on the trips list."}');">
                 <button type="submit" class="btn">{"Reinstate trip" if event["cancelled_at"] else "Cancel trip"}</button>
-              </form>''' if is_host else ''}
+              </form>''' if is_host or (user and user.get("is_admin")) else ''}
             </div>
           </div>
         </div>
