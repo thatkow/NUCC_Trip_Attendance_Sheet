@@ -4061,7 +4061,14 @@ class Handler(BaseHTTPRequestHandler):
             </div>"""
 
         upcoming_rows = "".join(render_row(e, True) for e in upcoming_events) or '<p class="muted">No upcoming trips.</p>'
-        past_rows = "".join(render_row(e, False) for e in past_events) or '<p class="muted">No past trips.</p>'
+
+        past_years = sorted({e["date_start"].year for e in past_events}, reverse=True)
+        past_rows = "".join(
+            f'<h4 style="margin:1.2em 0 0.3em;">{year} Trips</h4><div class="trip-list">'
+            + "".join(render_row(e, False) for e in past_events if e["date_start"].year == year)
+            + "</div>"
+            for year in past_years
+        ) or '<p class="muted">No past trips.</p>'
 
         body = f"""
         <div class="cover-banner">
@@ -4083,7 +4090,7 @@ class Handler(BaseHTTPRequestHandler):
 
         <div class="card" style="padding:1em 1.2em;">
           <h3 style="margin:0 0 0.3em;">Past trips</h3>
-          <div class="trip-list">{past_rows}</div>
+          {past_rows}
         </div>
         """
         self._send_html(render_page("Trips", body, user))
