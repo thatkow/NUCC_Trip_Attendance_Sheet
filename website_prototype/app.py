@@ -1121,7 +1121,7 @@ class Handler(BaseHTTPRequestHandler):
         real pooled-cost split, with the club absorbing the gap."""
         return """<span class="info-tooltip">
           <button type="button" class="info-icon" style="border:none; background:none; cursor:pointer; color:var(--fb-blue); font-size:1em; padding:0 0.2em;">&#9432;</button>
-          <span class="info-tooltip-content" style="left:0; transform:none; width:280px; max-width:70vw;">
+          <span class="info-tooltip-content" style="left:0; transform:none; width:220px; max-width:min(70vw, 260px);">
             <p style="margin:0; text-align:left;">Redistribution splits the trip's real pooled costs evenly (plus
             anything consumed just by them) -- this is the default. Flat rate instead charges every participant a
             fixed amount and the club absorbs the gap to/from their real share. Use the per-person table to charge
