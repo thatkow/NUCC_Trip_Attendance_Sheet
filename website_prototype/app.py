@@ -4846,6 +4846,7 @@ class Handler(BaseHTTPRequestHandler):
                 SELECT s.user_id AS id, u.name, s.flat_rate_override FROM event_signups s
                 JOIN users u ON u.id = s.user_id
                 WHERE s.event_id = %s AND s.status = 'approved'
+                ORDER BY u.name
                 """,
                 (event_id,),
             )
@@ -4954,7 +4955,7 @@ class Handler(BaseHTTPRequestHandler):
 
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT s.user_id AS id, u.name FROM event_signups s JOIN users u ON u.id = s.user_id WHERE s.event_id = %s",
+                "SELECT s.user_id AS id, u.name FROM event_signups s JOIN users u ON u.id = s.user_id WHERE s.event_id = %s ORDER BY u.name",
                 (event_id,),
             )
             all_signed_up = list(cur.fetchall())
@@ -5004,6 +5005,7 @@ class Handler(BaseHTTPRequestHandler):
             consumers = consumers_by_contribution.get(g["id"], [])
             g["participant_id"] = consumers[0]["user_id"] if consumers else None
             g["participant_name"] = consumers[0]["name"] if consumers else "?"
+        gear_uses.sort(key=lambda g: g["participant_name"])
 
         accounts = self._compute_event_accounts(conn, event_id)
         gear_rates = self._resolve_event_gear_rates(conn, event_id)
