@@ -4283,7 +4283,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return self._send_html(render_page("Not found", "<h1>Trip not found</h1>", user), status=404)
-        if event["host_id"] != user["id"]:
+        if event["host_id"] != user["id"] and not user.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can edit this trip.</h1>", user), status=403)
 
         with conn.cursor() as cur:
@@ -4302,7 +4302,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
-        if event["host_id"] != user["id"]:
+        if event["host_id"] != user["id"] and not user.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can edit this trip.</h1>", user), status=403)
 
         title = form.get("title", "").strip()
@@ -4640,7 +4640,7 @@ class Handler(BaseHTTPRequestHandler):
             <div style="display:flex;">{signup_block}</div>
             <div style="display:flex; gap:0.6em; flex-wrap:wrap;">
               <a class="btn" href="/events/{event_id}/contributions" style="white-space:nowrap; flex:0 0 auto;">Contributions and Gear Hire</a>
-              {f'<a class="btn" href="/events/{event_id}/edit" style="flex:0 0 auto;">Edit</a>' if is_host else ''}
+              {f'<a class="btn" href="/events/{event_id}/edit" style="flex:0 0 auto;">Edit</a>' if is_host or (user and user.get("is_admin")) else ''}
               {f'''<form class="inline" method="post" action="/events/{event_id}/cancel/toggle" style="flex:0 0 auto;" onsubmit="return confirm('{"Reinstate this trip?" if event["cancelled_at"] else "Cancel this trip? This blocks new signups and marks it cancelled on the trips list."}');">
                 <button type="submit" class="btn">{"Reinstate trip" if event["cancelled_at"] else "Cancel trip"}</button>
               </form>''' if is_host or (user and user.get("is_admin")) else ''}
