@@ -143,7 +143,7 @@ PAGE_TEMPLATE = """<!doctype html>
   .trip-list {{ padding: 0; }}
   .trip-row {{ position: relative; display: flex; gap: 1em; padding: 1em 0; border-bottom: 1px solid var(--fb-border); }}
   .cancelled-badge {{ display: inline-block; background: var(--fb-red); color: #fff; font-size: 0.65em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 0.2em 0.5em; border-radius: 4px; vertical-align: middle; }}
-  .trip-row .cancelled-badge {{ position: absolute; top: 1em; right: 0; }}
+  .trip-row .cancelled-badge {{ position: absolute; top: 1em; right: 0; background: var(--fb-muted); }}
   .trip-row:last-child {{ border-bottom: none; padding-bottom: 0.2em; }}
   .trip-row:first-child {{ padding-top: 0.2em; }}
   .trip-row .thumb {{ width: 96px; height: 96px; object-fit: cover; border-radius: 8px; flex-shrink: 0; display: block; background: #ced0d4; }}
