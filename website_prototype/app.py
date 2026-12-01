@@ -5411,7 +5411,8 @@ class Handler(BaseHTTPRequestHandler):
         description_val = html.escape(contribution["description"]) if contribution else ""
         selected_ids = set(contribution["consumed_by_ids"]) if contribution else set()
         paid_by_field = self._render_paid_by_field(
-            is_host, current_user, all_signed_up, contribution["contributor_id"] if contribution else None
+            is_host, current_user, all_signed_up,
+            ("club" if not contribution["contributor_id"] else contribution["contributor_id"]) if contribution else None
         )
 
         consumer_checkboxes = "".join(
