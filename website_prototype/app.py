@@ -4542,7 +4542,7 @@ class Handler(BaseHTTPRequestHandler):
             """
 
         add_guest_dialog_html = ""
-        if is_host:
+        if is_host or (user and user.get("is_admin")):
             user_options = "".join(f'<option value="{u["id"]}">{html.escape(u["name"])}</option>' for u in addable_users)
             add_guest_dialog_html = f"""
             <dialog id="add-guest-dialog" style="border:none; border-radius:8px; padding:0; max-width:380px; width:90%;">
