@@ -4594,7 +4594,7 @@ class Handler(BaseHTTPRequestHandler):
                 {avatar(s['name'], s.get('profile_picture_url'))}
                 <span class="name">{html.escape(s['name'])}</span>
                 {f'<span class="badge" style="background:var(--fb-blue); color:#fff; border-radius:4px; padding:0.1em 0.5em; font-size:0.8em;" title="Member of the National University Caving Club (NUCC)">nucc</span>' if s.get('membership_expiry') else ''}
-                <span class="status">{"No login" if not s.get("password_hash") else "Going"}</span>
+                <span class="status">{"" if not s.get("password_hash") else "Going"}</span>
                 {f'''<form class="inline" method="post" action="/events/{event_id}/guests/{s["user_id"]}/remove" onsubmit="return confirm('Remove this guest?');">
                   <button type="submit" class="btn" style="padding:0.2em 0.6em;">Remove</button>
                 </form>''' if is_host_or_admin and not s.get("password_hash") else ''}
