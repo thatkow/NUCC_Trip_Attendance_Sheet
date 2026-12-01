@@ -5049,14 +5049,14 @@ class Handler(BaseHTTPRequestHandler):
             <div class="card">
             <h3>Fee mode {self._flat_rate_info_tooltip()}</h3>
             <form method="post" action="{base}/flat-rate">
-              <div style="display:flex; gap:1.5em; margin-bottom:0.8em;">
-                <label style="font-weight:normal;">
-                  <input type="radio" name="fee_mode" value="redistribution" {"" if is_flat_mode else "checked"} onchange="feeModeChanged()">
-                  Redistribution -- each person's share of the pooled costs
+              <div style="display:flex; flex-direction:column; gap:0.6em; margin-bottom:0.8em;">
+                <label style="display:flex; align-items:flex-start; gap:0.6em; font-weight:normal;">
+                  <input type="radio" name="fee_mode" value="redistribution" {"" if is_flat_mode else "checked"} onchange="feeModeChanged()" style="width:auto; margin:0.2em 0 0;">
+                  <span>Redistribution &mdash; each person's share of the pooled costs</span>
                 </label>
-                <label style="font-weight:normal;">
-                  <input type="radio" name="fee_mode" value="flat" {"checked" if is_flat_mode else ""} onchange="feeModeChanged()">
-                  Flat rate -- everyone pays a fixed amount, club absorbs the gap
+                <label style="display:flex; align-items:flex-start; gap:0.6em; font-weight:normal;">
+                  <input type="radio" name="fee_mode" value="flat" {"checked" if is_flat_mode else ""} onchange="feeModeChanged()" style="width:auto; margin:0.2em 0 0;">
+                  <span>Flat rate &mdash; everyone pays a fixed amount, club absorbs the gap</span>
                 </label>
               </div>
               <div id="flat-rate-config" style="display:{'block' if is_flat_mode else 'none'};">
