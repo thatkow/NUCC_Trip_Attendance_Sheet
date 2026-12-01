@@ -5208,6 +5208,10 @@ class Handler(BaseHTTPRequestHandler):
             f"{base}/contributions/drove", all_signed_up, self._resolve_distance_formula(conn, event),
             is_host=can_pick_contributor, current_user=viewer
         )
+        club_form_body = self._render_contribution_form(
+            f"{base}/contributions", "Add", all_signed_up, self._resolve_distance_formula(conn, event),
+            is_host=can_pick_contributor, current_user=viewer, force_club=True
+        )
 
         gear_use_rows = "".join(
             f"""<tr>
@@ -5370,15 +5374,28 @@ class Handler(BaseHTTPRequestHandler):
         </table>
         </div>
 
-        {f'''<div class="card">
-        <h3>Club contribution</h3>
+        <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3 style="margin:0;">Club contribution</h3>
+          {f'<button type="button" class="btn-primary" onclick="document.getElementById(\'club-contribution-dialog\').showModal()" style="width:2.2em; height:2.2em; border-radius:50%; padding:0; font-size:1.2em; line-height:1;">+</button>' if can_pick_contributor else ''}
+        </div>
         <p class="muted">Costs the club covers directly rather than a member fronting them -- these reduce the shared
         pool instead of adding to what members owe.</p>
         <table>
           <tr><th>Date</th><th>Description</th><th>Consumed by</th><th>Amount</th><th></th></tr>
-          {club_contribution_rows}
+          {club_contribution_rows or '<tr><td colspan="4">None yet</td></tr>'}
         </table>
-        </div>''' if club_contributions else ''}
+        </div>
+
+        <dialog id="club-contribution-dialog" style="border:none; border-radius:8px; padding:0; max-width:420px; width:90%;">
+          <div class="card" style="margin:0; box-shadow:none; border:none;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <h3 style="margin:0;">Add club contribution</h3>
+              <button type="button" class="btn" onclick="document.getElementById('club-contribution-dialog').close()">&times;</button>
+            </div>
+            {club_form_body}
+          </div>
+        </dialog>
 
         <dialog id="contribution-choice-dialog" style="border:none; border-radius:8px; padding:0; max-width:360px; width:90%;">
           <div class="card" style="margin:0; box-shadow:none; border:none;">
@@ -5438,15 +5455,27 @@ class Handler(BaseHTTPRequestHandler):
           </label>
         """
 
-    def _render_contribution_form(self, action, submit_label, all_signed_up, distance_formula, contribution=None, is_host=False, current_user=None):
+    def _render_contribution_form(self, action, submit_label, all_signed_up, distance_formula, contribution=None, is_host=False, current_user=None, force_club=False):
         current_type = contribution["type"] if contribution else "expense"
         amount_val = contribution["amount"] if contribution and current_type == "expense" else ""
         km_val = contribution["km"] if contribution and current_type == "driven_distance" else ""
         description_val = html.escape(contribution["description"]) if contribution else ""
         selected_ids = set(contribution["consumed_by_ids"]) if contribution else set()
-        paid_by_field = self._render_paid_by_field(
-            is_host, current_user, all_signed_up,
-            ("club" if not contribution["contributor_id"] else contribution["contributor_id"]) if contribution else None
+        paid_by_field = (
+            '<input type="hidden" name="contributor_id" value="club">' if force_club
+            else self._render_paid_by_field(
+                is_host, current_user, all_signed_up,
+                ("club" if not contribution["contributor_id"] else contribution["contributor_id"]) if contribution else None
+            )
+        )
+        type_field = (
+            '<input type="hidden" name="type" value="expense">' if force_club
+            else f"""<label>Type
+            <select name="type" onchange="document.getElementById('km-row').style.display = this.value === 'driven_distance' ? 'block' : 'none'; document.getElementById('amount-row').style.display = this.value === 'driven_distance' ? 'none' : 'block';">
+              <option value="expense"{" selected" if current_type == "expense" else ""}>Expense (e.g. petrol, cave access fee)</option>
+              <option value="driven_distance"{" selected" if current_type == "driven_distance" else ""}>Driven distance (km, formula: {html.escape(distance_formula)})</option>
+            </select>
+          </label>"""
         )
 
         consumer_checkboxes = "".join(
@@ -5459,12 +5488,7 @@ class Handler(BaseHTTPRequestHandler):
 
         return f"""
         <form method="post" action="{action}" id="contrib-form">
-          <label>Type
-            <select name="type" onchange="document.getElementById('km-row').style.display = this.value === 'driven_distance' ? 'block' : 'none'; document.getElementById('amount-row').style.display = this.value === 'driven_distance' ? 'none' : 'block';">
-              <option value="expense"{" selected" if current_type == "expense" else ""}>Expense (e.g. petrol, cave access fee)</option>
-              <option value="driven_distance"{" selected" if current_type == "driven_distance" else ""}>Driven distance (km, formula: {html.escape(distance_formula)})</option>
-            </select>
-          </label>
+          {type_field}
           <label>Description<input name="description" value="{description_val}" required autofocus></label>
           <div id="amount-row" style="display:{'none' if current_type == 'driven_distance' else 'block'};">
             <label>Amount ($)<input name="amount" type="number" step="0.01" min="0" value="{amount_val}"></label>
@@ -5512,7 +5536,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _is_duplicate_contribution(self, conn, event_id, contributor_id, contributor_name, description):
         """True if this same person already has a contribution with this
-        exact description on this trip (case-insensitive)."""
+        exact description on this trip (case-insensitive). Club-account
+        contributions are never flagged as duplicates -- multiple
+        corrections/subsidies with the same description are expected."""
+        if contributor_name == "Club account":
+            return False
         with conn.cursor() as cur:
             if contributor_id:
                 cur.execute(
@@ -6117,7 +6145,8 @@ class Handler(BaseHTTPRequestHandler):
         form_body = self._render_contribution_form(
             f"{base}/contributions/{contribution_id}/edit", "Save changes", all_signed_up,
             self._resolve_distance_formula(conn, event), contribution=contribution,
-            is_host=(event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))), current_user=viewer
+            is_host=(event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))), current_user=viewer,
+            force_club=(contribution["contributor_name"] == "Club account")
         )
         body = f"""
         <p><a href="{base}/contributions">&larr; back to contributions</a></p>
