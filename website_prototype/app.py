@@ -3470,7 +3470,7 @@ class Handler(BaseHTTPRequestHandler):
               <td>
                 <div style="display:flex; gap:0.5em; align-items:center;">
                   <input name="aliases_{m['id']}" id="aliases-input-{m['id']}" value="{html.escape(m['bank_name_aliases'] or '')}"
-                         placeholder="e.g. Andrew Kowalczyk, A Kowalczyk" style="min-width:260px; flex:1;"
+                         placeholder="e.g. Jane Doe, J Doe" style="min-width:260px; flex:1;"
                          oninput="aliasFieldChanged({m['id']})">
                   <button type="button" class="btn" id="aliases-clear-{m['id']}" style="display:none; flex:0 0 auto;"
                           onclick="document.getElementById('aliases-input-{m['id']}').value = ''; aliasFieldChanged({m['id']});">Clear</button>
