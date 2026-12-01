@@ -5250,15 +5250,6 @@ class Handler(BaseHTTPRequestHandler):
                     + "</p>"
                 )
 
-        amend_warning_script = (
-            """<script>
-            window.addEventListener('beforeunload', function(e) {
-              e.preventDefault();
-              e.returnValue = '';
-            });
-            </script>"""
-            if can_lodge_fees and event["lodged_at"] and diffs else ""
-        )
 
         share_section = ""
         if (is_host or viewer.get("is_admin")) and effective_user is None:
@@ -5388,7 +5379,6 @@ class Handler(BaseHTTPRequestHandler):
             {add_form_body}
           </div>
         </dialog>
-        {amend_warning_script}
         """
         self._send_html(render_page(f"{event['title']} — Contributions and Gear Hire", body, user))
 
