@@ -5141,6 +5141,7 @@ class Handler(BaseHTTPRequestHandler):
             """
 
         info_tooltip = self._render_info_tooltip
+        total_subsidy = sum((a.get("subsidy") or Decimal("0")) for a in accounts.values())
 
         bank_details = self._get_bank_details(conn)
         account_rows = "".join(
@@ -5309,7 +5310,10 @@ class Handler(BaseHTTPRequestHandler):
         {error_html}
 
         <div class="card">
-        <h3>Who owes what</h3>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3 style="margin:0;">Who owes what</h3>
+          {f'<span class="muted" title="Total gap between the real pooled cost and what the flat rate actually charged">{"Club absorbs" if total_subsidy > 0 else "Club gains"}: {money(abs(total_subsidy))}</span>' if total_subsidy else ''}
+        </div>
         <table>
           <tr><th>Name</th><th>Contributions</th><th></th><th>Fee</th><th></th><th>{'Owed (-Owe)' if event['lodged_at'] else 'Exp Owed (-Owe)'}</th><th></th></tr>
           {account_rows}
