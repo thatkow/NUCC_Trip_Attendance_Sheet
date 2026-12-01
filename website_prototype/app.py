@@ -5406,6 +5406,8 @@ class Handler(BaseHTTPRequestHandler):
             f'<option value="{c["id"]}"{" selected" if c["id"] == selected else ""}>{html.escape(c["name"])}</option>'
             for c in candidates
         )
+        club_selected = current_contributor_id == "club"
+        options += f'<option value="club"{" selected" if club_selected else ""}>Club account (subsidised, not attributed to a member)</option>'
         return f"""
           <label>Paid by
             <select name="contributor_id">{options}</select>
@@ -5657,8 +5659,11 @@ class Handler(BaseHTTPRequestHandler):
         consumed_by_ids = [int(v) for v in form.getlist("consumed_by_ids")]
         contributor_id_raw = form.get("contributor_id", "").strip()
         can_pick_contributor = event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))
-        contributor_id = int(contributor_id_raw) if can_pick_contributor and contributor_id_raw else viewer["id"]
-        contributor_name = None
+        if can_pick_contributor and contributor_id_raw == "club":
+            contributor_id, contributor_name = None, "Club account"
+        else:
+            contributor_id = int(contributor_id_raw) if can_pick_contributor and contributor_id_raw else viewer["id"]
+            contributor_name = None
 
         km = float(km_raw) if km_raw else None
         amount_input = float(amount_raw) if amount_raw else 0
@@ -5707,8 +5712,11 @@ class Handler(BaseHTTPRequestHandler):
         consumed_by_ids = [int(v) for v in form.getlist("consumed_by_ids")]
         contributor_id_raw = form.get("contributor_id", "").strip()
         can_pick_contributor = event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))
-        contributor_id = int(contributor_id_raw) if can_pick_contributor and contributor_id_raw else viewer["id"]
-        contributor_name = None
+        if can_pick_contributor and contributor_id_raw == "club":
+            contributor_id, contributor_name = None, "Club account"
+        else:
+            contributor_id = int(contributor_id_raw) if can_pick_contributor and contributor_id_raw else viewer["id"]
+            contributor_name = None
 
         if not km_raw:
             return redirect(self, f"{base}/contributions")
@@ -6117,8 +6125,11 @@ class Handler(BaseHTTPRequestHandler):
         contributor_id_raw = form.get("contributor_id", "").strip()
         can_pick_contributor = event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))
         original_contributor_id = contribution["contributor_id"]
-        contributor_id = int(contributor_id_raw) if can_pick_contributor and contributor_id_raw else (original_contributor_id or viewer["id"])
-        contributor_name = None
+        if can_pick_contributor and contributor_id_raw == "club":
+            contributor_id, contributor_name = None, "Club account"
+        else:
+            contributor_id = int(contributor_id_raw) if can_pick_contributor and contributor_id_raw else (original_contributor_id or viewer["id"])
+            contributor_name = None
 
         km = float(km_raw) if km_raw else None
         amount_input = float(amount_raw) if amount_raw else 0
