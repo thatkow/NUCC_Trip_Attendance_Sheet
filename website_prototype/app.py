@@ -3133,7 +3133,7 @@ class Handler(BaseHTTPRequestHandler):
             for e in entries
         )
 
-        add_form_body = self._render_ledger_form("/accounting/ledger", all_users)
+        add_form_body = self._render_ledger_form("/accounting/ledger", all_users, current_user_id=user["id"])
 
         body = f"""
         {self._accounting_header("ledger")}
@@ -3201,13 +3201,13 @@ class Handler(BaseHTTPRequestHandler):
             )
         return redirect(self, "/accounting/ledger?msg=added")
 
-    def _render_ledger_form(self, action, all_users, entry=None):
+    def _render_ledger_form(self, action, all_users, entry=None, current_user_id=None):
         entry_date_val = f"{entry['entry_date']:%Y-%m-%d}" if entry else f"{datetime.now():%Y-%m-%d}"
         description_val = html.escape(entry["description"]) if entry else ""
         amount_val = entry["amount"] if entry else ""
         link_val = html.escape(entry.get("external_link") or "") if entry else ""
         image_val = html.escape(entry.get("image_url") or "") if entry else ""
-        selected_user_id = entry.get("user_id") if entry else None
+        selected_user_id = entry.get("user_id") if entry else current_user_id
 
         user_options = ('<option value="" disabled selected hidden>Choose a member&hellip;</option>' if not selected_user_id else '') + "".join(
             f'<option value="{u["id"]}" {"selected" if u["id"] == selected_user_id else ""}>{html.escape(u["name"])}</option>'
