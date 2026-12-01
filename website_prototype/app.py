@@ -4840,6 +4840,16 @@ class Handler(BaseHTTPRequestHandler):
                     + "</p>"
                 )
 
+        amend_warning_script = (
+            """<script>
+            window.addEventListener('beforeunload', function(e) {
+              e.preventDefault();
+              e.returnValue = '';
+            });
+            </script>"""
+            if is_host and event["lodged_at"] and diffs else ""
+        )
+
         share_section = ""
         if is_host and effective_user is None:
             if not event["share_view_token"] or not event["share_edit_token"]:
@@ -4965,6 +4975,7 @@ class Handler(BaseHTTPRequestHandler):
             {add_form_body}
           </div>
         </dialog>
+        {amend_warning_script}
         """
         self._send_html(render_page(f"{event['title']} — Contributions and Gear Hire", body, user))
 
