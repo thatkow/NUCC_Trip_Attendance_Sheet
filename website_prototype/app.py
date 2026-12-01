@@ -4504,6 +4504,7 @@ class Handler(BaseHTTPRequestHandler):
         approved = [s for s in signups if s["status"] == "approved"]
         pending = [s for s in signups if s["status"] == "pending"]
         is_host = bool(user) and event["host_id"] == user["id"]
+        is_host_or_admin = is_host or bool(user and user.get("is_admin"))
 
         # with_embed=False here: resolving a maps.app.goo.gl share link's
         # place name is a network round-trip (see _resolve_maps_place_name),
@@ -4542,7 +4543,7 @@ class Handler(BaseHTTPRequestHandler):
                 <button type="submit" class="btn" style="{status_style}">{status_label}</button></form>"""
 
         pending_rows = ""
-        if is_host and event["signup_mode"] == "host_picks" and pending:
+        if is_host_or_admin and event["signup_mode"] == "host_picks" and pending:
             rows = []
             for s in pending:
                 rows.append(f"""<div class="guest-row">
@@ -4561,7 +4562,7 @@ class Handler(BaseHTTPRequestHandler):
                 <span class="status">{"No login" if not s.get("password_hash") else "Going"}</span>
                 {f'''<form class="inline" method="post" action="/events/{event_id}/guests/{s["user_id"]}/remove" onsubmit="return confirm('Remove this guest?');">
                   <button type="submit" class="btn" style="padding:0.2em 0.6em;">Remove</button>
-                </form>''' if is_host and not s.get("password_hash") else ''}
+                </form>''' if is_host_or_admin and not s.get("password_hash") else ''}
               </div>"""
             for s in approved
         ) or '<p class="muted">No one yet &mdash; be the first!</p>'
@@ -4582,7 +4583,7 @@ class Handler(BaseHTTPRequestHandler):
                 checklist_html += "</ul>"
 
         checklist_dialog_html = ""
-        if is_host:
+        if is_host_or_admin:
             required_ids = {c["id"] for c in required_checklist_items}
             checklist_dialog_html = f"""
             <dialog id="checklist-dialog" style="border:none; border-radius:8px; padding:0; max-width:380px; width:90%;">
@@ -4600,7 +4601,7 @@ class Handler(BaseHTTPRequestHandler):
             """
 
         add_guest_dialog_html = ""
-        if is_host or (user and user.get("is_admin")):
+        if is_host_or_admin:
             user_options = "".join(f'<option value="{html.escape(u["name"])}" data-id="{u["id"]}"></option>' for u in addable_users)
             add_guest_dialog_html = f"""
             <dialog id="add-guest-dialog" style="border:none; border-radius:8px; padding:0; max-width:380px; width:90%;">
@@ -4706,10 +4707,10 @@ class Handler(BaseHTTPRequestHandler):
             <div style="display:flex;">{signup_block}</div>
             <div style="display:flex; gap:0.6em; flex-wrap:wrap;">
               <a class="btn" href="/events/{event_id}/contributions" style="white-space:nowrap; flex:0 0 auto;">Contributions and Gear Hire</a>
-              {f'<a class="btn" href="/events/{event_id}/edit" style="flex:0 0 auto;">Edit</a>' if is_host or (user and user.get("is_admin")) else ''}
+              {f'<a class="btn" href="/events/{event_id}/edit" style="flex:0 0 auto;">Edit</a>' if is_host_or_admin else ''}
               {f'''<form class="inline" method="post" action="/events/{event_id}/cancel/toggle" style="flex:0 0 auto;" onsubmit="return confirm('{"Reinstate this trip?" if event["cancelled_at"] else "Cancel this trip? This blocks new signups and marks it cancelled on the trips list."}');">
                 <button type="submit" class="btn">{"Reinstate trip" if event["cancelled_at"] else "Cancel trip"}</button>
-              </form>''' if is_host or (user and user.get("is_admin")) else ''}
+              </form>''' if is_host_or_admin else ''}
             </div>
           </div>
         </div>
@@ -4726,7 +4727,7 @@ class Handler(BaseHTTPRequestHandler):
             <div class="card">
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <h3 style="margin:0;">Required skills &amp; items <a href="/pages/skills" style="font-size:0.7em; font-weight:normal;">(what do these mean?)</a></h3>
-                {f'<button type="button" class="btn" title="Edit checklist" onclick="document.getElementById(\'checklist-dialog\').showModal()" style="padding:0.3em 0.7em;">Edit</button>' if is_host else ''}
+                {f'<button type="button" class="btn" title="Edit checklist" onclick="document.getElementById(\'checklist-dialog\').showModal()" style="padding:0.3em 0.7em;">Edit</button>' if is_host_or_admin else ''}
               </div>
               {checklist_html}
             </div>
@@ -4754,7 +4755,7 @@ class Handler(BaseHTTPRequestHandler):
             <div class="card">
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <h3 style="margin:0;">Participants</h3>
-                {f'<button type="button" class="btn-primary" title="Add a participant" onclick="document.getElementById(\'add-guest-dialog\').showModal(); document.getElementById(\'existing-member-input\').focus();" style="width:2.2em; height:2.2em; border-radius:50%; padding:0; font-size:1.2em; line-height:1;">+</button>' if is_host or (user and user.get("is_admin")) else ''}
+                {f'<button type="button" class="btn-primary" title="Add a participant" onclick="document.getElementById(\'add-guest-dialog\').showModal(); document.getElementById(\'existing-member-input\').focus();" style="width:2.2em; height:2.2em; border-radius:50%; padding:0; font-size:1.2em; line-height:1;">+</button>' if is_host_or_admin else ''}
               </div>
               {guest_rows}
             </div>
@@ -4762,7 +4763,7 @@ class Handler(BaseHTTPRequestHandler):
         </div>
         {add_guest_dialog_html}
         {checklist_dialog_html}
-        {"<script>document.getElementById('add-guest-dialog').showModal(); document.getElementById('existing-member-input').focus();</script>" if (is_host or (user and user.get("is_admin"))) and parse_qs(urlparse(self.path).query).get("add_participant", [""])[0] == "1" else ""}
+        {"<script>document.getElementById('add-guest-dialog').showModal(); document.getElementById('existing-member-input').focus();</script>" if is_host_or_admin and parse_qs(urlparse(self.path).query).get("add_participant", [""])[0] == "1" else ""}
         """
         self._send_html(render_page(event["title"], body, user))
 
@@ -4824,7 +4825,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle_signup_decision(self, conn, user, event_id, target_user_id, decision):
         self._require_login(user)
         event = self._get_event(conn, event_id)
-        if not event or event["host_id"] != user["id"]:
+        if not event or (event["host_id"] != user["id"] and not user.get("is_admin")):
             return redirect(self, f"/events/{event_id}")
         new_status = "approved" if decision == "approve" else "rejected"
         with conn.cursor() as cur:
@@ -5023,7 +5024,7 @@ class Handler(BaseHTTPRequestHandler):
         gear_rates = self._resolve_event_gear_rates(conn, event_id)
 
         flat_rate_section = ""
-        if is_host:
+        if is_host or viewer.get("is_admin"):
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -5200,7 +5201,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
         share_section = ""
-        if is_host and effective_user is None:
+        if (is_host or viewer.get("is_admin")) and effective_user is None:
             if not event["share_view_token"] or not event["share_edit_token"]:
                 with conn.cursor() as cur:
                     if not event["share_view_token"]:
@@ -5863,7 +5864,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
-        if event["host_id"] != viewer["id"]:
+        if event["host_id"] != viewer["id"] and not viewer.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can do this.</h1>", user), status=403)
 
         redistribution_mode = form.get("fee_mode", "flat") == "redistribution"
@@ -5903,7 +5904,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
-        if event["host_id"] != user["id"]:
+        if event["host_id"] != user["id"] and not user.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can edit this trip's checklist.</h1>", user), status=403)
         checklist_item_ids = self._parse_checklist_form_submission(conn, form)
         self._save_event_checklist(conn, event_id, checklist_item_ids)
@@ -6021,7 +6022,7 @@ class Handler(BaseHTTPRequestHandler):
         form_body = self._render_contribution_form(
             f"{base}/contributions/{contribution_id}/edit", "Save changes", all_signed_up,
             self._resolve_distance_formula(conn, event), contribution=contribution,
-            is_host=(event["host_id"] == viewer["id"]), current_user=viewer
+            is_host=(event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))), current_user=viewer
         )
         body = f"""
         <p><a href="{base}/contributions">&larr; back to contributions</a></p>
@@ -6052,9 +6053,9 @@ class Handler(BaseHTTPRequestHandler):
         km_raw = form.get("km", "").strip()
         consumed_by_ids = [int(v) for v in form.getlist("consumed_by_ids")]
         contributor_id_raw = form.get("contributor_id", "").strip()
-        is_host = event["host_id"] == viewer["id"]
+        can_pick_contributor = event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))
         original_contributor_id = contribution["contributor_id"]
-        contributor_id = int(contributor_id_raw) if is_host and contributor_id_raw else (original_contributor_id or viewer["id"])
+        contributor_id = int(contributor_id_raw) if can_pick_contributor and contributor_id_raw else (original_contributor_id or viewer["id"])
         contributor_name = None
 
         km = float(km_raw) if km_raw else None
