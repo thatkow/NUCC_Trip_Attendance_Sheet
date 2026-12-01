@@ -4586,8 +4586,7 @@ class Handler(BaseHTTPRequestHandler):
                   </label>
                   <form method="post" id="existing-member-form" action="/events/{event_id}/guests/existing" style="display:flex; gap:0.5em;">
                     <input type="hidden" name="user_id" id="existing-member-id">
-                    <button type="submit" class="btn-primary" style="flex:1;" {"disabled" if not addable_users else ""}>Add</button>
-                    <button type="submit" name="add_another" value="1" class="btn" style="flex:1;" {"disabled" if not addable_users else ""}>Add &amp; add another</button>
+                    <button type="submit" name="add_another" value="1" class="btn-primary" style="flex:1;" {"disabled" if not addable_users else ""}>Add</button>
                   </form>
                   <p style="margin-top:0.8em;">
                     <a href="#" onclick="document.getElementById('existing-member-section').style.display='none'; document.getElementById('new-member-section').style.display='block'; return false;">
