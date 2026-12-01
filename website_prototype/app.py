@@ -1158,6 +1158,19 @@ class Handler(BaseHTTPRequestHandler):
           </span>
         </span>"""
 
+    def _consumed_by_cell(self, consumed_by_ids, consumed_by_names, all_signed_up):
+        """Text for a contribution's "Consumed by" cell. When it's split
+        across most of the trip (more than 5 participants) and only a
+        couple are left out, naming who's excluded is shorter and clearer
+        than listing everyone included."""
+        if not consumed_by_names:
+            return "<em>shared</em>"
+        if len(all_signed_up) > 5:
+            excluded = [p["name"] for p in all_signed_up if p["id"] not in consumed_by_ids]
+            if 0 < len(excluded) <= 2:
+                return f"Excluding: {html.escape(', '.join(excluded))}"
+        return html.escape(", ".join(consumed_by_names))
+
     def _render_info_tooltip(self, items):
         """A hoverable breakdown icon for a Fee/Contributions cell on the
         "who owes what" table, listing each item and its amount -- used on
@@ -5149,7 +5162,7 @@ class Handler(BaseHTTPRequestHandler):
               <td>{html.escape(c['description'])}</td>
               <td>{c['type']}{f" ({c['km']} km)" if c['type'] == 'driven_distance' else ''}</td>
               <td>{html.escape(c['contributor_display_name'])}{' <span class="muted">(not a member)</span>' if not c['contributor_id'] else ''}</td>
-              <td>{html.escape(', '.join(c['consumed_by_names'])) if c['consumed_by_names'] else '<em>shared</em>'}</td>
+              <td>{self._consumed_by_cell(c['consumed_by_ids'], c['consumed_by_names'], all_signed_up)}</td>
               <td>{money(c['amount'])}</td>
               <td>{f'''<div style="display:flex; align-items:center; gap:0.5em;">
                 <a class="btn" style="padding:0.2em 0.6em;" href="{base}/contributions/{c["id"]}/edit">Edit</a>
