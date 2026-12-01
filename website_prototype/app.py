@@ -4763,7 +4763,7 @@ class Handler(BaseHTTPRequestHandler):
                 <form class="inline" method="post" action="{base}/contributions/{c["id"]}/delete" onsubmit="return confirm('Delete this contribution?');">
                   <button type="submit" class="btn" style="padding:0.2em 0.6em;">Delete</button>
                 </form>
-              </div>''' if c['contributor_id'] == viewer['id'] or event['host_id'] == viewer['id'] else ''}</td>
+              </div>''' if c['contributor_id'] == viewer['id'] or event['host_id'] == viewer['id'] or viewer.get('is_admin') else ''}</td>
             </tr>"""
             for c in contributions
         )
@@ -4784,7 +4784,7 @@ class Handler(BaseHTTPRequestHandler):
               <td>{money(g['amount'])}</td>
               <td>{f'''<form class="inline" method="post" action="{base}/gear-use/{g["id"]}/delete" onsubmit="return confirm('Remove this gear use?');">
                 <button type="submit" class="btn" style="padding:0.2em 0.6em;">Remove</button>
-              </form>''' if is_host or g['participant_id'] == viewer['id'] else ''}</td>
+              </form>''' if is_host or g['participant_id'] == viewer['id'] or viewer.get('is_admin') else ''}</td>
             </tr>"""
             for g in gear_uses
         )
@@ -5416,7 +5416,7 @@ class Handler(BaseHTTPRequestHandler):
             row = cur.fetchone()
             if not row:
                 return redirect(self, f"{base}/contributions")
-            if not is_host and row["user_id"] != viewer["id"]:
+            if not is_host and row["user_id"] != viewer["id"] and not viewer.get("is_admin"):
                 return self._send_html(render_page("Forbidden", "<h1>You can't remove this gear use.</h1>", user), status=403)
             cur.execute("DELETE FROM contributions WHERE id = %s", (contribution_id,))
         redirect(self, f"{base}/contributions")
@@ -5586,7 +5586,11 @@ class Handler(BaseHTTPRequestHandler):
             return contribution
 
     def _can_edit_contribution(self, event, contribution, user):
-        return (contribution["contributor_id"] is not None and contribution["contributor_id"] == user["id"]) or event["host_id"] == user["id"]
+        return (
+            (contribution["contributor_id"] is not None and contribution["contributor_id"] == user["id"])
+            or event["host_id"] == user["id"]
+            or user.get("is_admin")
+        )
 
     def handle_contribution_edit_form(self, conn, user, event_id, contribution_id, effective_user=None, event_base=None):
         if effective_user is None:
