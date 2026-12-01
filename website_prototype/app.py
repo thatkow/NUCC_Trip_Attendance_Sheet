@@ -3096,7 +3096,9 @@ class Handler(BaseHTTPRequestHandler):
             cur.execute(
                 """
                 SELECT le.*, u.name AS created_by_name, au.name AS assigned_user_name,
-                       (SELECT COUNT(*) FROM bank_transactions b WHERE b.ledger_entry_id = le.id) AS linked_count
+                       (SELECT COUNT(*) FROM bank_transactions b WHERE b.ledger_entry_id = le.id) AS linked_count,
+                       (SELECT image_url FROM ledger_entry_images i WHERE i.ledger_entry_id = le.id ORDER BY i.id LIMIT 1) AS first_image_url,
+                       (SELECT COUNT(*) FROM ledger_entry_images i WHERE i.ledger_entry_id = le.id) AS image_count
                 FROM ledger_entries le
                 LEFT JOIN users u ON u.id = le.created_by
                 LEFT JOIN users au ON au.id = le.user_id
@@ -3116,7 +3118,10 @@ class Handler(BaseHTTPRequestHandler):
             f"""<tr>
               <td style="white-space:nowrap;">{f"{e['entry_date']:%d %b %Y}" if e['entry_date'] else '<em class="muted">Ongoing</em>'}</td>
               <td>
-                {f'<img src="{html.escape(e["image_url"])}" style="width:40px; height:40px; object-fit:cover; border-radius:4px; vertical-align:middle; margin-right:0.5em;">' if e.get('image_url') else ''}
+                {f'''<span style="position:relative; display:inline-block; vertical-align:middle; margin-right:0.5em;">
+                  <img src="{html.escape(e["first_image_url"])}" style="width:40px; height:40px; object-fit:cover; border-radius:4px; display:block;">
+                  {f'<span class="muted" style="position:absolute; bottom:-4px; right:-4px; background:#fff; border-radius:8px; padding:0 0.3em; font-size:0.7em; border:1px solid var(--fb-border);">+{e["image_count"] - 1}</span>' if e['image_count'] > 1 else ''}
+                </span>''' if e.get('first_image_url') else ''}
                 {html.escape(e['description'])}
                 {f'<a href="{html.escape(e["external_link"])}" target="_blank" rel="noopener" style="margin-left:0.5em;">&#128279;</a>' if e.get('external_link') else ''}
               </td>
@@ -3177,7 +3182,7 @@ class Handler(BaseHTTPRequestHandler):
         ongoing = bool(form.get("ongoing")) and entry_type == "income"  # ongoing is income-only
         amount_raw = form.get("amount", "").strip()
         external_link = form.get("external_link", "").strip() or None
-        image_data = form.get("image_data", "").strip()
+        new_images_data = [d.strip() for d in form.getlist("new_image_data") if d.strip()]
         user_id_raw = form.get("user_id", "").strip()
         assigned_user_id = int(user_id_raw) if user_id_raw else None
 
@@ -3199,33 +3204,44 @@ class Handler(BaseHTTPRequestHandler):
             if amount <= 0:
                 return redirect(self, "/accounting/ledger")
 
-        image_url = None
-        if image_data:
-            try:
-                image_url = self._save_data_url_image(image_data, "ledger", f"entry-{user['id']}")
-            except ValueError:
-                image_url = None
-
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO ledger_entries (entry_date, description, type, amount, external_link, image_url, user_id, created_by)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO ledger_entries (entry_date, description, type, amount, external_link, user_id, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (None if ongoing else entry_date, description, entry_type, str(amount) if amount is not None else None,
-                 external_link, image_url, assigned_user_id, user["id"]),
+                 external_link, assigned_user_id, user["id"]),
             )
+            new_entry_id = cur.lastrowid
+            for image_data in new_images_data:
+                try:
+                    image_url = self._save_data_url_image(image_data, "ledger", f"entry-{user['id']}")
+                except ValueError:
+                    continue
+                cur.execute(
+                    "INSERT INTO ledger_entry_images (ledger_entry_id, image_url) VALUES (%s, %s)",
+                    (new_entry_id, image_url),
+                )
         return redirect(self, "/accounting/ledger?msg=added")
 
-    def _render_ledger_form(self, action, all_users, entry=None, current_user_id=None):
+    def _render_ledger_form(self, action, all_users, entry=None, current_user_id=None, existing_images=None):
         is_ongoing = bool(entry) and not entry.get("entry_date")
         entry_date_val = (f"{entry['entry_date']:%Y-%m-%d}" if entry.get("entry_date") else "") if entry else f"{datetime.now():%Y-%m-%d}"
         description_val = html.escape(entry["description"]) if entry else ""
         amount_val = (entry["amount"] if entry.get("amount") is not None else "") if entry else ""
         link_val = html.escape(entry.get("external_link") or "") if entry else ""
-        image_val = html.escape(entry.get("image_url") or "") if entry else ""
         entry_type = entry.get("type", "expense") if entry else "expense"
         selected_user_id = entry.get("user_id") if entry else current_user_id
+
+        existing_image_thumbs = "".join(
+            f"""<div class="ledger-image-thumb" id="ledger-existing-image-{img['id']}" style="position:relative; display:inline-block; margin:0 0.5em 0.5em 0;">
+              <img src="{html.escape(img['image_url'])}" style="width:100px; height:100px; object-fit:cover; border-radius:6px; display:block;">
+              <button type="button" onclick="document.getElementById('ledger-existing-image-{img['id']}').remove(); var i=document.createElement('input'); i.type='hidden'; i.name='remove_image_id'; i.value='{img['id']}'; document.getElementById('ledger-form').appendChild(i);"
+                      style="position:absolute; top:-6px; right:-6px; width:1.4em; height:1.4em; border-radius:50%; border:none; background:#e41e3f; color:#fff; cursor:pointer; line-height:1;">&times;</button>
+            </div>"""
+            for img in (existing_images or [])
+        )
 
         user_options = ('<option value="" disabled selected hidden>Choose a member&hellip;</option>' if not selected_user_id else '') + "".join(
             f'<option value="{u["id"]}" {"selected" if u["id"] == selected_user_id else ""}>{html.escape(u["name"])}</option>'
@@ -3268,9 +3284,8 @@ class Handler(BaseHTTPRequestHandler):
             card) and is owed this amount back by the club.</p>
           </div>
           <label>External link (optional)<input type="url" name="external_link" placeholder="https://..." value="{link_val}"></label>
-          <label>Image (optional)<input type="file" id="ledger-image-file" accept="image/*"></label>
-          <img id="ledger-image-preview" src="{image_val}" style="max-width:160px; border-radius:6px; display:{'block' if image_val else 'none'}; margin-bottom:0.6em;">
-          <input type="hidden" name="image_data" id="ledger-image-data" value="{image_val}">
+          <label>Images (optional)<input type="file" id="ledger-image-file" accept="image/*" multiple></label>
+          <div id="ledger-image-gallery" style="margin-bottom:0.6em;">{existing_image_thumbs}</div>
           <button type="submit" class="btn-primary">{"Save changes" if entry else "Add entry"}</button>
         </form>
 
@@ -3303,6 +3318,8 @@ class Handler(BaseHTTPRequestHandler):
           ledgerTypeChanged();
         }}
 
+        var ledgerNewImageCounter = 0;
+
         function loadLedgerImageFile(file) {{
           if (!file) return;
           var reader = new FileReader();
@@ -3316,10 +3333,27 @@ class Handler(BaseHTTPRequestHandler):
               canvas.height = img.height * scale;
               canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
               var dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-              document.getElementById('ledger-image-data').value = dataUrl;
-              var preview = document.getElementById('ledger-image-preview');
-              preview.src = dataUrl;
-              preview.style.display = 'block';
+
+              var thumbId = 'ledger-new-image-' + (ledgerNewImageCounter++);
+              var wrap = document.createElement('div');
+              wrap.id = thumbId;
+              wrap.style.cssText = 'position:relative; display:inline-block; margin:0 0.5em 0.5em 0;';
+              var thumbImg = document.createElement('img');
+              thumbImg.src = dataUrl;
+              thumbImg.style.cssText = 'width:100px; height:100px; object-fit:cover; border-radius:6px; display:block;';
+              var hidden = document.createElement('input');
+              hidden.type = 'hidden';
+              hidden.name = 'new_image_data';
+              hidden.value = dataUrl;
+              var removeBtn = document.createElement('button');
+              removeBtn.type = 'button';
+              removeBtn.innerHTML = '&times;';
+              removeBtn.style.cssText = 'position:absolute; top:-6px; right:-6px; width:1.4em; height:1.4em; border-radius:50%; border:none; background:#e41e3f; color:#fff; cursor:pointer; line-height:1;';
+              removeBtn.onclick = function() {{ wrap.remove(); }};
+              wrap.appendChild(thumbImg);
+              wrap.appendChild(hidden);
+              wrap.appendChild(removeBtn);
+              document.getElementById('ledger-image-gallery').appendChild(wrap);
             }};
             img.src = e.target.result;
           }};
@@ -3327,7 +3361,8 @@ class Handler(BaseHTTPRequestHandler):
         }}
 
         document.getElementById('ledger-image-file').addEventListener('change', function() {{
-          loadLedgerImageFile(this.files[0]);
+          for (var i = 0; i < this.files.length; i++) {{ loadLedgerImageFile(this.files[i]); }}
+          this.value = '';
         }});
 
         document.getElementById('ledger-date-today').addEventListener('click', function(e) {{
@@ -3375,6 +3410,8 @@ class Handler(BaseHTTPRequestHandler):
                 (entry_id,),
             )
             linked_txns = list(cur.fetchall())
+            cur.execute("SELECT id, image_url FROM ledger_entry_images WHERE ledger_entry_id = %s ORDER BY id", (entry_id,))
+            images = list(cur.fetchall())
 
         success_html = ""
         if parse_qs(urlparse(self.path).query).get("msg", [""])[0] == "saved":
@@ -3398,7 +3435,10 @@ class Handler(BaseHTTPRequestHandler):
           <h1 style="margin:0;">{html.escape(entry['description'])}</h1>
           <a class="btn btn-primary" href="/accounting/ledger/{entry_id}/edit">Edit</a>
         </div>
-        {f'<img src="{html.escape(entry["image_url"])}" style="max-width:320px; border-radius:8px; margin:1em 0; display:block;">' if entry.get('image_url') else ''}
+        {f'''<div style="display:flex; flex-wrap:wrap; gap:0.6em; margin:1em 0;">{"".join(
+            f'<a href="{html.escape(img["image_url"])}" target="_blank" rel="noopener"><img src="{html.escape(img["image_url"])}" style="width:160px; height:160px; object-fit:cover; border-radius:8px; display:block;"></a>'
+            for img in images
+        )}</div>''' if images else ''}
         <table style="width:auto;">
           <tr><th style="text-align:left;">Date</th><td>{f"{entry['entry_date']:%d %b %Y}" if entry['entry_date'] else '<em class="muted">Ongoing</em>'}</td></tr>
           <tr><th style="text-align:left;">Type</th><td>{"Income" if entry['type'] == 'income' else "Expense"}</td></tr>
@@ -3428,8 +3468,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_html(render_page("Not found", "<h1>Ledger entry not found</h1>", user), status=404)
             cur.execute("SELECT id, name FROM users ORDER BY name")
             all_users = list(cur.fetchall())
+            cur.execute("SELECT id, image_url FROM ledger_entry_images WHERE ledger_entry_id = %s ORDER BY id", (entry_id,))
+            existing_images = list(cur.fetchall())
 
-        form_body = self._render_ledger_form(f"/accounting/ledger/{entry_id}/edit", all_users, entry=entry)
+        form_body = self._render_ledger_form(
+            f"/accounting/ledger/{entry_id}/edit", all_users, entry=entry, existing_images=existing_images
+        )
         body = f"""
         {self._accounting_header("ledger")}
         <div class="card">
@@ -3456,7 +3500,8 @@ class Handler(BaseHTTPRequestHandler):
         ongoing = bool(form.get("ongoing")) and entry_type == "income"  # ongoing is income-only
         amount_raw = form.get("amount", "").strip()
         external_link = form.get("external_link", "").strip() or None
-        image_data = form.get("image_data", "").strip()
+        new_images_data = [d.strip() for d in form.getlist("new_image_data") if d.strip()]
+        removed_image_ids = {int(v) for v in form.getlist("remove_image_id") if v.strip().isdigit()}
         user_id_raw = form.get("user_id", "").strip()
         assigned_user_id = int(user_id_raw) if user_id_raw else None
 
@@ -3478,26 +3523,30 @@ class Handler(BaseHTTPRequestHandler):
             if amount <= 0:
                 return redirect(self, f"/accounting/ledger/{entry_id}/edit")
 
-        image_url = entry.get("image_url")
-        if image_data and image_data.startswith("data:image/"):
-            try:
-                image_url = self._save_data_url_image(image_data, "ledger", f"entry-{user['id']}")
-            except ValueError:
-                pass
-        elif not image_data:
-            image_url = None  # image cleared
-
         with conn.cursor() as cur:
             cur.execute(
                 """
                 UPDATE ledger_entries
-                SET entry_date = %s, description = %s, type = %s, amount = %s, external_link = %s,
-                    image_url = %s, user_id = %s
+                SET entry_date = %s, description = %s, type = %s, amount = %s, external_link = %s, user_id = %s
                 WHERE id = %s
                 """,
                 (None if ongoing else entry_date, description, entry_type, str(amount) if amount is not None else None,
-                 external_link, image_url, assigned_user_id, entry_id),
+                 external_link, assigned_user_id, entry_id),
             )
+            if removed_image_ids:
+                cur.execute(
+                    f"DELETE FROM ledger_entry_images WHERE ledger_entry_id = %s AND id IN ({','.join(['%s'] * len(removed_image_ids))})",
+                    (entry_id, *removed_image_ids),
+                )
+            for image_data in new_images_data:
+                try:
+                    image_url = self._save_data_url_image(image_data, "ledger", f"entry-{user['id']}")
+                except ValueError:
+                    continue
+                cur.execute(
+                    "INSERT INTO ledger_entry_images (ledger_entry_id, image_url) VALUES (%s, %s)",
+                    (entry_id, image_url),
+                )
         return redirect(self, f"/accounting/ledger/{entry_id}?msg=saved")
 
     def handle_accounting_ledger_delete(self, conn, user, entry_id):

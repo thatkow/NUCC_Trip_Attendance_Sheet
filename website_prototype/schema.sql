@@ -240,12 +240,22 @@ CREATE TABLE ledger_entries (
     type ENUM('expense','income') NOT NULL DEFAULT 'expense', -- expense: club owes the assigned member back; income: money received, usually not tied to any member
     amount DECIMAL(10,2) NULL, -- always positive; NULL for an "ongoing" entry (no fixed amount -- a continuous stream, not a one-off figure)
     external_link VARCHAR(1024) NULL,
-    image_url VARCHAR(512) NULL,
+    image_url VARCHAR(512) NULL, -- legacy single-image column, superseded by ledger_entry_images below; kept for old rows, no longer written to
     user_id INT NULL, -- for an expense, the member this entry should reconcile against (e.g. who bought the gear and is owed back); usually NULL for income
     created_by INT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- Supports multiple receipt/evidence images per ledger entry (the old
+-- single ledger_entries.image_url column only allowed one).
+CREATE TABLE ledger_entry_images (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    ledger_entry_id INT NOT NULL,
+    image_url VARCHAR(512) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (ledger_entry_id) REFERENCES ledger_entries(id) ON DELETE CASCADE
 );
 
 -- The club bank account's raw transaction history, imported from the bank's
