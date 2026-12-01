@@ -339,6 +339,20 @@ SIGNUP_MODE_LABELS = {
     "host_picks": "Host picks",
 }
 
+# Southern Hemisphere seasons (NUCC is based in Canberra, Australia), used to
+# group the Past trips list on the homepage.
+_SEASON_BY_MONTH = {
+    12: ("Summer", "☀️"), 1: ("Summer", "☀️"), 2: ("Summer", "☀️"),
+    3: ("Autumn", "\U0001f342"), 4: ("Autumn", "\U0001f342"), 5: ("Autumn", "\U0001f342"),
+    6: ("Winter", "❄️"), 7: ("Winter", "❄️"), 8: ("Winter", "❄️"),
+    9: ("Spring", "\U0001f338"), 10: ("Spring", "\U0001f338"), 11: ("Spring", "\U0001f338"),
+}
+
+
+def season_for(dt):
+    """(name, icon) for a datetime's month, e.g. (\"Winter\", ❄️)."""
+    return _SEASON_BY_MONTH[dt.month]
+
 # Options for a content page's visible_roles (see handle_content_page and
 # the Pages card on /admin). "anonymous" is a logged-out visitor; "member"
 # matches anyone logged in regardless of other roles.
@@ -4062,11 +4076,27 @@ class Handler(BaseHTTPRequestHandler):
 
         upcoming_rows = "".join(render_row(e, True) for e in upcoming_events) or '<p class="muted">No upcoming trips.</p>'
 
+        def season_rows(year_events):
+            """year_events is already sorted newest-first; group consecutive
+            runs by season (Summer/Autumn/Winter/Spring) with a sub-heading."""
+            out = []
+            current_season = None
+            for e in year_events:
+                season_name, season_icon = season_for(e["date_start"])
+                if season_name != current_season:
+                    if current_season is not None:
+                        out.append("</div>")
+                    out.append(f'<h5 style="margin:0.8em 0 0.3em;">{season_icon} {season_name}</h5><div class="trip-list">')
+                    current_season = season_name
+                out.append(render_row(e, False))
+            if current_season is not None:
+                out.append("</div>")
+            return "".join(out)
+
         past_years = sorted({e["date_start"].year for e in past_events}, reverse=True)
         past_rows = "".join(
-            f'<h4 style="margin:1.2em 0 0.3em;">{year} Trips</h4><div class="trip-list">'
-            + "".join(render_row(e, False) for e in past_events if e["date_start"].year == year)
-            + "</div>"
+            f'<h4 style="margin:1.2em 0 0.3em;">{year} Trips</h4>'
+            + season_rows([e for e in past_events if e["date_start"].year == year])
             for year in past_years
         ) or '<p class="muted">No past trips.</p>'
 
