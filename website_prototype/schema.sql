@@ -235,10 +235,10 @@ CREATE TABLE contributions (
 -- for, separately from the per-member reconciliation.
 CREATE TABLE ledger_entries (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    entry_date DATE NOT NULL,
+    entry_date DATE NULL, -- NULL means "ongoing" (a recurring income/expense category with no single date, e.g. a funding stream to link many bank transactions to over time)
     description VARCHAR(512) NOT NULL,
     type ENUM('expense','income') NOT NULL DEFAULT 'expense', -- expense: club owes the assigned member back; income: money received, usually not tied to any member
-    amount DECIMAL(10,2) NOT NULL, -- always positive
+    amount DECIMAL(10,2) NULL, -- always positive; NULL for an "ongoing" entry (no fixed amount -- a continuous stream, not a one-off figure)
     external_link VARCHAR(1024) NULL,
     image_url VARCHAR(512) NULL,
     user_id INT NULL, -- for an expense, the member this entry should reconcile against (e.g. who bought the gear and is owed back); usually NULL for income
