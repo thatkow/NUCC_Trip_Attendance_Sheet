@@ -4628,6 +4628,10 @@ class Handler(BaseHTTPRequestHandler):
                       if (!hidden.value) e.preventDefault();
                     }});
                   }}
+                  var dialog = document.getElementById('add-guest-dialog');
+                  dialog.addEventListener('click', function(e) {{
+                    if (e.target === dialog) dialog.close();
+                  }});
                 }})();
               </script>
             </dialog>
