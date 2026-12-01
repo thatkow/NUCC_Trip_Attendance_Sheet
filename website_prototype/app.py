@@ -3246,13 +3246,17 @@ class Handler(BaseHTTPRequestHandler):
               <a href="#" id="ledger-date-today" style="white-space:nowrap; {'display:none;' if is_ongoing else ''}">Today</a>
             </div>
           </label>
-          <label style="display:flex; align-items:center; gap:0.5em;">
+          <label style="display:flex; align-items:center; gap:0.4em;">
             <input type="checkbox" name="ongoing" id="ledger-ongoing-input" value="1" style="width:auto; margin:0;" {"checked" if is_ongoing else ""} onchange="ledgerOngoingChanged()">
-            Ongoing (no fixed date or amount -- a continuous/recurring stream to link transactions to over time,
-            e.g. a funding arrangement, rather than a one-off figure)
+            Ongoing
+            <span class="info-tooltip">
+              <button type="button" class="info-icon" style="border:none; background:none; cursor:pointer; color:var(--fb-blue); font-size:1em; padding:0 0.2em;">&#9432;</button>
+              <span class="info-tooltip-content">No fixed date or amount -- a continuous/recurring stream to link
+              transactions to over time, e.g. a funding arrangement, rather than a one-off figure.</span>
+            </span>
           </label>
           <label>Description<input name="description" required placeholder="e.g. New rope purchase" value="{description_val}"></label>
-          <label id="ledger-amount-label">
+          <label id="ledger-amount-label" style="display:{'none' if is_ongoing else 'block'};">
             Reimbursement amount ($)
             <input type="number" step="0.01" min="0.01" name="amount" id="ledger-amount-input" {"" if is_ongoing else "required"} {"disabled" if is_ongoing else ""} placeholder="e.g. 120.00" value="{amount_val}">
           </label>
@@ -3288,6 +3292,7 @@ class Handler(BaseHTTPRequestHandler):
           document.getElementById('ledger-date-today').style.display = ongoing ? 'none' : 'inline';
           amountInput.disabled = ongoing;
           amountInput.required = !ongoing;
+          document.getElementById('ledger-amount-label').style.display = ongoing ? 'none' : 'block';
           if (ongoing) {{ dateInput.value = ''; amountInput.value = ''; }}
           ledgerTypeChanged();
         }}
