@@ -4543,7 +4543,7 @@ class Handler(BaseHTTPRequestHandler):
 
         add_guest_dialog_html = ""
         if is_host or (user and user.get("is_admin")):
-            user_options = "".join(f'<option value="{u["id"]}">{html.escape(u["name"])}</option>' for u in addable_users)
+            user_options = "".join(f'<option value="{html.escape(u["name"])}" data-id="{u["id"]}"></option>' for u in addable_users)
             add_guest_dialog_html = f"""
             <dialog id="add-guest-dialog" style="border:none; border-radius:8px; padding:0; max-width:380px; width:90%;">
               <div class="card" style="margin:0; box-shadow:none; border:none;">
@@ -4553,10 +4553,12 @@ class Handler(BaseHTTPRequestHandler):
                 </div>
                 <div id="existing-member-section">
                   <label>Find a member
-                    <select id="existing-member-select" {"required" if addable_users else "disabled"}>
-                      <option value="" disabled selected>{"Choose a member&hellip;" if addable_users else "No members left to add"}</option>
+                    <input id="existing-member-input" list="existing-member-options" autocomplete="off"
+                           placeholder="{"Type a name&hellip;" if addable_users else "No members left to add"}"
+                           {"disabled" if not addable_users else ""} style="width:100%;">
+                    <datalist id="existing-member-options">
                       {user_options}
-                    </select>
+                    </datalist>
                   </label>
                   <form method="post" id="existing-member-form" action="/events/{event_id}/guests/existing" style="display:flex; gap:0.5em;">
                     <input type="hidden" name="user_id" id="existing-member-id">
@@ -4590,13 +4592,16 @@ class Handler(BaseHTTPRequestHandler):
               </div>
               <script>
                 (function() {{
-                  var sel = document.getElementById('existing-member-select');
+                  var input = document.getElementById('existing-member-input');
+                  var options = document.getElementById('existing-member-options');
                   var hidden = document.getElementById('existing-member-id');
                   var form = document.getElementById('existing-member-form');
-                  if (sel) {{
-                    sel.addEventListener('change', function() {{ hidden.value = sel.value; }});
+                  if (input) {{
+                    var byName = {{}};
+                    Array.prototype.forEach.call(options.options, function(opt) {{ byName[opt.value] = opt.getAttribute('data-id'); }});
+                    input.addEventListener('input', function() {{ hidden.value = byName[input.value] || ''; }});
                     form.addEventListener('submit', function(e) {{
-                      if (!sel.value) e.preventDefault();
+                      if (!hidden.value) e.preventDefault();
                     }});
                   }}
                 }})();
