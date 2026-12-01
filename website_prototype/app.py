@@ -1114,9 +1114,10 @@ class Handler(BaseHTTPRequestHandler):
         return """<span class="info-tooltip">
           <button type="button" class="info-icon" style="border:none; background:none; cursor:pointer; color:var(--fb-blue); font-size:1em; padding:0 0.2em;">&#9432;</button>
           <span class="info-tooltip-content" style="left:0; transform:none; width:280px; max-width:70vw;">
-            <p style="margin:0; text-align:left;">When set, every participant is charged this fixed amount instead of
-            their real computed share of costs -- the club absorbs the difference. Use the per-person table below to
-            charge specific people something else (or leave theirs blank to just use the rate above).</p>
+            <p style="margin:0; text-align:left;">Redistribution splits the trip's real pooled costs evenly (plus
+            anything consumed just by them) -- this is the default. Flat rate instead charges every participant a
+            fixed amount and the club absorbs the gap to/from their real share. Use the per-person table to charge
+            specific people something else (or leave theirs blank to use the flat rate above).</p>
           </span>
         </span>"""
 
@@ -4974,6 +4975,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 approved_participants = list(cur.fetchall())
             flat_rate_val = event.get("flat_rate")
+            is_flat_mode = flat_rate_val is not None or any(p["flat_rate_override"] is not None for p in approved_participants)
             override_rows = "".join(
                 f"""<tr>
                   <td>{html.escape(p['name'])}</td>
@@ -4984,20 +4986,38 @@ class Handler(BaseHTTPRequestHandler):
             )
             flat_rate_section = f"""
             <div class="card">
-            <h3>Flat rate {self._flat_rate_info_tooltip()}</h3>
+            <h3>Fee mode {self._flat_rate_info_tooltip()}</h3>
             <form method="post" action="{base}/flat-rate">
-              <label>Flat rate per person ($)
-                <input type="number" step="0.01" min="0" name="flat_rate" placeholder="blank = normal pooled split"
-                       value="{flat_rate_val if flat_rate_val is not None else ''}" style="width:200px;">
-              </label>
-              {f'''<p class="muted" style="margin-top:0.6em;">Per-person override (blank = use the flat rate above):</p>
-              <table style="width:auto;">
-                <tr><th style="text-align:left;">Name</th><th style="text-align:left;">Override ($)</th></tr>
-                {override_rows}
-              </table>''' if approved_participants else ''}
+              <div style="display:flex; gap:1.5em; margin-bottom:0.8em;">
+                <label style="font-weight:normal;">
+                  <input type="radio" name="fee_mode" value="redistribution" {"" if is_flat_mode else "checked"} onchange="feeModeChanged()">
+                  Redistribution -- each person's share of the pooled costs
+                </label>
+                <label style="font-weight:normal;">
+                  <input type="radio" name="fee_mode" value="flat" {"checked" if is_flat_mode else ""} onchange="feeModeChanged()">
+                  Flat rate -- everyone pays a fixed amount, club absorbs the gap
+                </label>
+              </div>
+              <div id="flat-rate-config" style="display:{'block' if is_flat_mode else 'none'};">
+                <label>Flat rate per person ($)
+                  <input type="number" step="0.01" min="0" name="flat_rate" placeholder="e.g. 50.00"
+                         value="{flat_rate_val if flat_rate_val is not None else ''}" style="width:200px;">
+                </label>
+                {f'''<p class="muted" style="margin-top:0.6em;">Per-person override (blank = use the flat rate above):</p>
+                <table style="width:auto;">
+                  <tr><th style="text-align:left;">Name</th><th style="text-align:left;">Override ($)</th></tr>
+                  {override_rows}
+                </table>''' if approved_participants else ''}
+              </div>
               <button type="submit" class="btn-primary" style="margin-top:0.8em;">Save</button>
             </form>
             </div>
+            <script>
+              function feeModeChanged() {{
+                var flat = document.querySelector('input[name="fee_mode"][value="flat"]').checked;
+                document.getElementById('flat-rate-config').style.display = flat ? 'block' : 'none';
+              }}
+            </script>
             """
 
         info_tooltip = self._render_info_tooltip
@@ -5783,7 +5803,9 @@ class Handler(BaseHTTPRequestHandler):
         if event["host_id"] != viewer["id"]:
             return self._send_html(render_page("Forbidden", "<h1>Only the host can do this.</h1>", user), status=403)
 
-        flat_rate_raw = form.get("flat_rate", "").strip()
+        redistribution_mode = form.get("fee_mode", "flat") == "redistribution"
+
+        flat_rate_raw = "" if redistribution_mode else form.get("flat_rate", "").strip()
         flat_rate = None
         if flat_rate_raw:
             try:
@@ -5797,7 +5819,7 @@ class Handler(BaseHTTPRequestHandler):
                 m = re.fullmatch(r"override_(\d+)", key)
                 if not m:
                     continue
-                override_raw = form.get(key, "").strip()
+                override_raw = "" if redistribution_mode else form.get(key, "").strip()
                 override = None
                 if override_raw:
                     try:
