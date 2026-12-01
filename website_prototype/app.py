@@ -5113,13 +5113,14 @@ class Handler(BaseHTTPRequestHandler):
             for c in contributions
         )
 
+        can_pick_contributor = is_host or bool(viewer.get("is_admin"))
         add_form_body = self._render_contribution_form(
             f"{base}/contributions", "Add contribution", all_signed_up, self._resolve_distance_formula(conn, event),
-            is_host=is_host, current_user=viewer
+            is_host=can_pick_contributor, current_user=viewer
         )
         drove_form_body = self._render_drove_form(
             f"{base}/contributions/drove", all_signed_up, self._resolve_distance_formula(conn, event),
-            is_host=is_host, current_user=viewer
+            is_host=can_pick_contributor, current_user=viewer
         )
 
         gear_use_rows = "".join(
@@ -5590,8 +5591,8 @@ class Handler(BaseHTTPRequestHandler):
         km_raw = form.get("km", "").strip()
         consumed_by_ids = [int(v) for v in form.getlist("consumed_by_ids")]
         contributor_id_raw = form.get("contributor_id", "").strip()
-        is_host = event["host_id"] == viewer["id"]
-        contributor_id = int(contributor_id_raw) if is_host and contributor_id_raw else viewer["id"]
+        can_pick_contributor = event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))
+        contributor_id = int(contributor_id_raw) if can_pick_contributor and contributor_id_raw else viewer["id"]
         contributor_name = None
 
         km = float(km_raw) if km_raw else None
@@ -5640,8 +5641,8 @@ class Handler(BaseHTTPRequestHandler):
         petrol_raw = form.get("petrol_amount", "").strip()
         consumed_by_ids = [int(v) for v in form.getlist("consumed_by_ids")]
         contributor_id_raw = form.get("contributor_id", "").strip()
-        is_host = event["host_id"] == viewer["id"]
-        contributor_id = int(contributor_id_raw) if is_host and contributor_id_raw else viewer["id"]
+        can_pick_contributor = event["host_id"] == viewer["id"] or bool(viewer.get("is_admin"))
+        contributor_id = int(contributor_id_raw) if can_pick_contributor and contributor_id_raw else viewer["id"]
         contributor_name = None
 
         if not km_raw:
