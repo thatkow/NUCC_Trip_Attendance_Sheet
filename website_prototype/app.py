@@ -1114,21 +1114,6 @@ class Handler(BaseHTTPRequestHandler):
             cur.execute("SELECT bank_account_name, bank_bsb, bank_account_number, bank_logo_url FROM site_settings WHERE id = 1")
             return cur.fetchone() or {}
 
-    def _flat_rate_info_tooltip(self):
-        """Explains the flat-rate feature next to its heading on the
-        contributions page -- host-only settings for charging a fixed
-        per-person amount (with per-participant exceptions) instead of the
-        real pooled-cost split, with the club absorbing the gap."""
-        return """<span class="info-tooltip">
-          <button type="button" class="info-icon" style="border:none; background:none; cursor:pointer; color:var(--fb-blue); font-size:1em; padding:0 0.2em;">&#9432;</button>
-          <span class="info-tooltip-content" style="left:0; transform:none; width:220px; max-width:min(70vw, 260px);">
-            <p style="margin:0; text-align:left;">Redistribution splits the trip's real pooled costs evenly (plus
-            anything consumed just by them) -- this is the default. Flat rate instead charges every participant a
-            fixed amount and the club absorbs the gap to/from their real share. Use the per-person table to charge
-            specific people something else (or leave theirs blank to use the flat rate above).</p>
-          </span>
-        </span>"""
-
     def _contributions_intro_note(self):
         """One-line context shown at the top of every contributions view
         (the real page, its edit share-link rendering, and the read-only
@@ -5047,12 +5032,16 @@ class Handler(BaseHTTPRequestHandler):
             )
             flat_rate_section = f"""
             <button type="button" class="btn" onclick="document.getElementById('fee-mode-dialog').showModal()">Fee mode</button>
-            <dialog id="fee-mode-dialog" style="border:none; border-radius:8px; padding:0; max-width:420px; width:90%;">
+            <dialog id="fee-mode-dialog" style="border:none; border-radius:8px; padding:0; max-width:560px; width:90%;">
               <div class="card" style="margin:0; box-shadow:none; border:none;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <h3 style="margin:0;">Fee mode {self._flat_rate_info_tooltip()}</h3>
+                  <h3 style="margin:0;">Fee mode</h3>
                   <button type="button" class="btn" onclick="document.getElementById('fee-mode-dialog').close()">&times;</button>
                 </div>
+                <p class="muted" style="margin-top:0.2em;">Redistribution splits the trip's real pooled costs evenly (plus
+                anything consumed just by them) -- this is the default. Flat rate instead charges every participant a
+                fixed amount and the club absorbs the gap to/from their real share. Use the per-person table to charge
+                specific people something else (or leave theirs blank to use the flat rate above).</p>
                 <form method="post" action="{base}/flat-rate">
                   <select name="fee_mode" onchange="feeModeChanged()" style="margin-bottom:0.8em;">
                     <option value="redistribution"{"" if is_flat_mode else " selected"}>Redistribution -- each person's share of the pooled costs</option>
