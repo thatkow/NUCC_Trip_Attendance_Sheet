@@ -141,7 +141,9 @@ PAGE_TEMPLATE = """<!doctype html>
   .pill-row button {{ width: 100%; }}
 
   .trip-list {{ padding: 0; }}
-  .trip-row {{ display: flex; gap: 1em; padding: 1em 0; border-bottom: 1px solid var(--fb-border); }}
+  .trip-row {{ position: relative; display: flex; gap: 1em; padding: 1em 0; border-bottom: 1px solid var(--fb-border); }}
+  .cancelled-badge {{ display: inline-block; background: var(--fb-red); color: #fff; font-size: 0.65em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 0.2em 0.5em; border-radius: 4px; vertical-align: middle; }}
+  .trip-row .cancelled-badge {{ position: absolute; top: 1em; right: 0; }}
   .trip-row:last-child {{ border-bottom: none; padding-bottom: 0.2em; }}
   .trip-row:first-child {{ padding-top: 0.2em; }}
   .trip-row .thumb {{ width: 96px; height: 96px; object-fit: cover; border-radius: 8px; flex-shrink: 0; display: block; background: #ced0d4; }}
@@ -850,6 +852,10 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/events/(\d+)/edit", path)
             if m:
                 return self.handle_event_edit_submit(conn, user, int(m.group(1)), form)
+
+            m = re.fullmatch(r"/events/(\d+)/cancel/toggle", path)
+            if m:
+                return self.handle_event_cancel_toggle(conn, user, int(m.group(1)))
 
             m = re.fullmatch(r"/events/(\d+)/signup", path)
             if m:
@@ -3790,11 +3796,14 @@ class Handler(BaseHTTPRequestHandler):
 
             actions = ""
             if show_actions:
-                if not user:
+                status = my_status_by_event.get(e["id"]) if user else None
+                if e["cancelled_at"] and status not in ("approved", "pending"):
+                    going_btn = '<button type="button" class="btn" disabled>Cancelled</button>'
+                    leave_btn = ""
+                elif not user:
                     going_btn = '<a class="btn btn-primary" href="/login">Log in to join</a>'
                     leave_btn = ""
                 else:
-                    status = my_status_by_event.get(e["id"])
                     if e["host_id"] == user["id"] or status == "approved":
                         going_btn = '<button type="button" class="btn-primary" disabled>&check; Going</button>'
                     elif status == "pending":
@@ -3812,6 +3821,7 @@ class Handler(BaseHTTPRequestHandler):
 
             return f"""
             <div class="trip-row">
+              {'<span class="cancelled-badge">Cancelled</span>' if e['cancelled_at'] else ''}
               {picture}
               <div class="trip-body">
                 <a class="trip-row-link" href="/events/{e['id']}">
@@ -4230,7 +4240,9 @@ class Handler(BaseHTTPRequestHandler):
         location_display, maps_url, _ = location_info(event["location"], event.get("location_label"))
 
         signup_block = ""
-        if not user:
+        if event["cancelled_at"] and not my_signup:
+            signup_block = '<button class="btn" disabled>Trip cancelled</button>'
+        elif not user:
             signup_block = '<a class="btn btn-primary" href="/login">Log in to join</a>'
         elif not my_signup:
             full = event["participant_limit"] and len(approved) >= event["participant_limit"]
@@ -4405,7 +4417,7 @@ class Handler(BaseHTTPRequestHandler):
           </div>
         </div>
         <div class="card event-header-card">
-          <h1>{html.escape(event['title'])}</h1>
+          <h1>{html.escape(event['title'])} {'<span class="cancelled-badge">Cancelled</span>' if event['cancelled_at'] else ''}</h1>
           <div class="muted">{event['date_start']:%a, %d %b %Y, %I:%M %p} &ndash; {event['date_end']:%a, %d %b %Y, %I:%M %p}</div>
           <div class="muted" style="margin-bottom:0.8em;">{html.escape(location_display)}</div>
           <div class="pill-row" style="max-width:100%; justify-content:space-between; flex-wrap:wrap;">
@@ -4413,6 +4425,9 @@ class Handler(BaseHTTPRequestHandler):
             <div style="display:flex; gap:0.6em; flex-wrap:wrap;">
               <a class="btn" href="/events/{event_id}/contributions" style="white-space:nowrap; flex:0 0 auto;">Contributions and Gear Hire</a>
               {f'<a class="btn" href="/events/{event_id}/edit" style="flex:0 0 auto;">Edit</a>' if is_host else ''}
+              {f'''<form class="inline" method="post" action="/events/{event_id}/cancel/toggle" style="flex:0 0 auto;" onsubmit="return confirm('{"Reinstate this trip?" if event["cancelled_at"] else "Cancel this trip? This blocks new signups and marks it cancelled on the trips list."}');">
+                <button type="submit" class="btn">{"Reinstate trip" if event["cancelled_at"] else "Cancel trip"}</button>
+              </form>''' if is_host else ''}
             </div>
           </div>
         </div>
@@ -4469,11 +4484,27 @@ class Handler(BaseHTTPRequestHandler):
         """
         self._send_html(render_page(event["title"], body, user))
 
+    def handle_event_cancel_toggle(self, conn, user, event_id):
+        self._require_login(user)
+        event = self._get_event(conn, event_id)
+        if not event:
+            return redirect(self, "/")
+        if event["host_id"] != user["id"] and not user.get("is_admin"):
+            return self._send_html(render_page("Forbidden", "<h1>Only the host can cancel this trip.</h1>", user), status=403)
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE events SET cancelled_at = %s WHERE id = %s",
+                (None if event["cancelled_at"] else datetime.now(), event_id),
+            )
+        redirect(self, f"/events/{event_id}")
+
     def handle_signup(self, conn, user, event_id):
         self._require_login(user)
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
+        if event["cancelled_at"]:
+            return redirect(self, f"/events/{event_id}")
         is_host = event["host_id"] == user["id"]
         if is_host:
             status = "approved"  # the host never needs their own approval
