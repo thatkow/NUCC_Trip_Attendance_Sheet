@@ -4688,7 +4688,7 @@ class Handler(BaseHTTPRequestHandler):
             <div class="card">
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <h3 style="margin:0;">Participants</h3>
-                {f'<button type="button" class="btn-primary" title="Add a participant" onclick="document.getElementById(\'add-guest-dialog\').showModal()" style="width:2.2em; height:2.2em; border-radius:50%; padding:0; font-size:1.2em; line-height:1;">+</button>' if is_host else ''}
+                {f'<button type="button" class="btn-primary" title="Add a participant" onclick="document.getElementById(\'add-guest-dialog\').showModal()" style="width:2.2em; height:2.2em; border-radius:50%; padding:0; font-size:1.2em; line-height:1;">+</button>' if is_host or (user and user.get("is_admin")) else ''}
               </div>
               {guest_rows}
             </div>
@@ -4696,7 +4696,7 @@ class Handler(BaseHTTPRequestHandler):
         </div>
         {add_guest_dialog_html}
         {checklist_dialog_html}
-        {"<script>document.getElementById('add-guest-dialog').showModal();</script>" if is_host and parse_qs(urlparse(self.path).query).get("add_participant", [""])[0] == "1" else ""}
+        {"<script>document.getElementById('add-guest-dialog').showModal();</script>" if (is_host or (user and user.get("is_admin"))) and parse_qs(urlparse(self.path).query).get("add_participant", [""])[0] == "1" else ""}
         """
         self._send_html(render_page(event["title"], body, user))
 
@@ -5830,7 +5830,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
-        if event["host_id"] != user["id"]:
+        if event["host_id"] != user["id"] and not user.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can add guests.</h1>", user), status=403)
         name = form.get("name", "").strip()
         email = form.get("email", "").strip().lower()
@@ -5859,7 +5859,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
-        if event["host_id"] != user["id"]:
+        if event["host_id"] != user["id"] and not user.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can add participants.</h1>", user), status=403)
         user_id_raw = form.get("user_id", "").strip()
         if user_id_raw:
@@ -5880,7 +5880,7 @@ class Handler(BaseHTTPRequestHandler):
         event = self._get_event(conn, event_id)
         if not event:
             return redirect(self, "/")
-        if event["host_id"] != user["id"]:
+        if event["host_id"] != user["id"] and not user.get("is_admin"):
             return self._send_html(render_page("Forbidden", "<h1>Only the host can remove guests.</h1>", user), status=403)
         with conn.cursor() as cur:
             cur.execute(
