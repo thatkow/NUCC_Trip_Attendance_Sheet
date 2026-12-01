@@ -5081,7 +5081,7 @@ class Handler(BaseHTTPRequestHandler):
                 anything consumed just by them) -- this is the default. Flat rate instead charges every participant a
                 fixed amount and the club absorbs the gap to/from their real share. Use the per-person table to charge
                 specific people something else (or leave theirs blank to use the flat rate above).</p>
-                <form method="post" action="{base}/flat-rate">
+                <form method="post" action="{base}/flat-rate" onsubmit="return feeModeSubmit(event)" data-was-flat="{'1' if is_flat_mode else '0'}">
                   <select name="fee_mode" onchange="feeModeChanged()" style="margin-bottom:0.8em;">
                     <option value="redistribution"{"" if is_flat_mode else " selected"}>Redistribution -- each person's share of the pooled costs</option>
                     <option value="flat"{" selected" if is_flat_mode else ""}>Flat rate -- everyone pays a fixed amount, club absorbs the gap</option>
@@ -5113,6 +5113,16 @@ class Handler(BaseHTTPRequestHandler):
               function feeModeChanged() {{
                 var flat = document.querySelector('select[name="fee_mode"]').value === 'flat';
                 document.getElementById('flat-rate-config').style.display = flat ? 'block' : 'none';
+              }}
+              function feeModeSubmit(e) {{
+                var form = e.target;
+                var wasFlat = form.dataset.wasFlat === '1';
+                var isFlatNow = form.querySelector('select[name="fee_mode"]').value === 'flat';
+                if (wasFlat && !isFlatNow && !confirm('Switching to Redistribution will clear the saved flat rate and all per-person overrides. Continue?')) {{
+                  e.preventDefault();
+                  return false;
+                }}
+                return true;
               }}
             </script>
             """
