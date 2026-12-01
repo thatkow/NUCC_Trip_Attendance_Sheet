@@ -4076,9 +4076,10 @@ class Handler(BaseHTTPRequestHandler):
 
         upcoming_rows = "".join(render_row(e, True) for e in upcoming_events) or '<p class="muted">No upcoming trips.</p>'
 
-        def season_rows(year_events):
+        def season_rows(year, year_events):
             """year_events is already sorted newest-first; group consecutive
-            runs by season (Summer/Autumn/Winter/Spring) with a sub-heading."""
+            runs by season (Summer/Autumn/Winter/Spring) with a sub-heading
+            combining the year and season onto one line."""
             out = []
             current_season = None
             for e in year_events:
@@ -4086,7 +4087,7 @@ class Handler(BaseHTTPRequestHandler):
                 if season_name != current_season:
                     if current_season is not None:
                         out.append("</div>")
-                    out.append(f'<h5 style="margin:0.8em 0 0.3em;">{season_icon} {season_name}</h5><div class="trip-list">')
+                    out.append(f'<h4 style="margin:1.2em 0 0.3em;">{year} Trips · {season_icon} {season_name}</h4><div class="trip-list">')
                     current_season = season_name
                 out.append(render_row(e, False))
             if current_season is not None:
@@ -4095,8 +4096,7 @@ class Handler(BaseHTTPRequestHandler):
 
         past_years = sorted({e["date_start"].year for e in past_events}, reverse=True)
         past_rows = "".join(
-            f'<h4 style="margin:1.2em 0 0.3em;">{year} Trips</h4>'
-            + season_rows([e for e in past_events if e["date_start"].year == year])
+            season_rows(year, [e for e in past_events if e["date_start"].year == year])
             for year in past_years
         ) or '<p class="muted">No past trips.</p>'
 
