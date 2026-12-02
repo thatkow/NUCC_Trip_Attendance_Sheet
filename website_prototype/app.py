@@ -150,7 +150,7 @@ PAGE_TEMPLATE = """<!doctype html>
   .gear-use-group {{ border: 1px solid var(--fb-border); border-radius: 6px; padding: 0.5em 0.8em; margin-bottom: 0.5em; }}
   .gear-use-group summary {{ display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: 600; list-style: none; }}
   .gear-use-group summary::-webkit-details-marker {{ display: none; }}
-  .gear-use-group summary .gear-use-name::before {{ content: '\25b6'; display: inline-block; margin-right: 0.5em; font-size: 0.8em; transition: transform 0.15s; }}
+  .gear-use-group summary .gear-use-name::before {{ content: '\\25b6'; display: inline-block; margin-right: 0.5em; font-size: 0.8em; transition: transform 0.15s; }}
   .gear-use-group[open] summary .gear-use-name::before {{ transform: rotate(90deg); }}
   .gear-use-group table {{ width: 100%; }}
   .trip-row:last-child {{ padding-bottom: 0.2em; }}
@@ -5264,7 +5264,7 @@ class Handler(BaseHTTPRequestHandler):
         gear_use_rows = "".join(
             f"""<details class="gear-use-group">
               <summary>
-                <span class="gear-use-name">{html.escape(name)} <span class="muted" style="font-weight:normal;">({html.escape('/'.join(dict.fromkeys(i['gear_name'] for i in items)))})</span></span>
+                <span class="gear-use-name">{html.escape(name)} <span class="muted" style="font-weight:normal;">({html.escape(', '.join(dict.fromkeys(i['gear_name'] for i in items)))})</span></span>
                 <span class="muted">{len(items)} item{'s' if len(items) != 1 else ''} &middot; {money(sum((i['amount'] for i in items), Decimal('0')))}</span>
               </summary>
               <table style="margin-top:0.4em;">
