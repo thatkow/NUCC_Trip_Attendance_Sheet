@@ -5079,7 +5079,7 @@ class Handler(BaseHTTPRequestHandler):
 
             cur.execute(
                 """
-                SELECT c.id, c.amount, gt.name AS gear_name
+                SELECT c.id, c.amount, c.gear_type_id, gt.name AS gear_name
                 FROM contributions c
                 JOIN gear_types gt ON gt.id = c.gear_type_id
                 WHERE c.event_id = %s ORDER BY c.created_at
@@ -5263,23 +5263,48 @@ class Handler(BaseHTTPRequestHandler):
             for g in gear_uses
         )
 
-        gear_participant_options = "".join(
-            f'<option value="{s["id"]}">{html.escape(s["name"])}</option>'
-            for s in ([{"id": viewer["id"], "name": "Myself"}] + [s for s in all_signed_up if s["id"] != viewer["id"]] if can_pick_contributor
-                      else [{"id": viewer["id"], "name": "Myself"}])
-        )
+        gear_existing_users_by_type = {}
+        for g in gear_uses:
+            if g.get("participant_id"):
+                gear_existing_users_by_type.setdefault(g["gear_type_id"], []).append(g["participant_id"])
+
         default_gear = next((g for g in gear_rates if g.get("is_default")), gear_rates[0] if gear_rates else None)
         gear_type_options = "".join(
             f'<option value="{g["id"]}" data-description="{html.escape(g["description"] or "")}"{" selected" if default_gear and g["id"] == default_gear["id"] else ""}>{html.escape(g["name"])} (${g["rate"]}/person)</option>'
             for g in gear_rates
         )
+        if can_pick_contributor:
+            default_existing = set(gear_existing_users_by_type.get(default_gear["id"] if default_gear else None, []))
+            gear_participant_field = f"""
+              <label>For</label>
+              <div id="gear-participant-checkboxes" style="margin-bottom:0.8em;">
+                {"".join(
+                    f'''<label style="display:flex; align-items:center; gap:0.5em; font-weight:normal;">
+                        <input type="checkbox" name="participant_ids" value="{s['id']}" style="width:auto; margin:0;"{" checked" if s['id'] in default_existing else ""}>
+                        {html.escape(s['name'])}
+                      </label>'''
+                    for s in all_signed_up
+                )}
+              </div>
+              <script>
+                var gearExistingUsersByType = {json.dumps({str(k): v for k, v in gear_existing_users_by_type.items()})};
+                document.getElementById('gear-type-select').addEventListener('change', function() {{
+                  var existing = gearExistingUsersByType[this.value] || [];
+                  document.querySelectorAll('#gear-participant-checkboxes input[type=checkbox]').forEach(function(cb) {{
+                    cb.checked = existing.indexOf(parseInt(cb.value, 10)) !== -1;
+                  }});
+                }});
+              </script>
+            """
+        else:
+            gear_participant_field = f'<input type="hidden" name="participant_ids" value="{viewer["id"]}">'
         add_gear_use_form = f"""
         <form method="post" action="{base}/gear-use">
           <label>Gear
             <select name="gear_type_id" id="gear-type-select" required onchange="document.getElementById('gear-desc-hint').textContent = this.options[this.selectedIndex].dataset.description || '';">{gear_type_options}</select>
           </label>
           <p class="muted" id="gear-desc-hint" style="margin-top:-0.4em;">{html.escape((default_gear or {}).get("description") or "")}</p>
-          {f'<label>For<select name="participant_id">{gear_participant_options}</select></label>' if can_pick_contributor else ''}
+          {gear_participant_field}
           <button type="submit" class="btn-primary">Add</button>
         </form>
         """ if gear_rates else '<p class="muted">No gear types configured for this trip.</p>'
@@ -5982,10 +6007,17 @@ class Handler(BaseHTTPRequestHandler):
             return redirect(self, f"{base}/contributions")
         gear_type_id = int(gear_type_id_raw)
 
-        participant_id_raw = form.get("participant_id", "").strip()
-        participant_id = int(participant_id_raw) if can_pick_contributor and participant_id_raw else viewer["id"]
-
         with conn.cursor() as cur:
+            if can_pick_contributor:
+                participant_ids = {int(v) for v in form.getlist("participant_ids") if v.strip()}
+                cur.execute("SELECT user_id FROM event_signups WHERE event_id = %s", (event_id,))
+                scope = {row["user_id"] for row in cur.fetchall()}
+            else:
+                # a non-host/admin can only ever add/remove their own gear use,
+                # never affect anyone else's existing rows for this gear type
+                participant_ids = {viewer["id"]}
+                scope = {viewer["id"]}
+
             cur.execute(
                 "SELECT gt.name, COALESCE(egr.rate, gt.rate) AS rate FROM gear_types gt "
                 "LEFT JOIN event_gear_rates egr ON egr.gear_type_id = gt.id AND egr.event_id = %s "
@@ -5995,18 +6027,38 @@ class Handler(BaseHTTPRequestHandler):
             gear = cur.fetchone()
             if not gear:
                 return redirect(self, f"{base}/contributions")
+
             cur.execute(
                 """
-                INSERT INTO contributions (event_id, contributor_id, type, description, amount, gear_type_id)
-                VALUES (%s, NULL, 'expense', %s, %s, %s)
+                SELECT c.id, cc.user_id FROM contributions c
+                JOIN contribution_consumers cc ON cc.contribution_id = c.id
+                WHERE c.event_id = %s AND c.gear_type_id = %s
                 """,
-                (event_id, gear["name"], str(gear["rate"]), gear_type_id),
+                (event_id, gear_type_id),
             )
-            contribution_id = cur.lastrowid
-            cur.execute(
-                "INSERT INTO contribution_consumers (contribution_id, user_id) VALUES (%s, %s)",
-                (contribution_id, participant_id),
-            )
+            existing = {row["user_id"]: row["id"] for row in cur.fetchall() if row["user_id"] in scope}
+
+            to_add = participant_ids - set(existing)
+            to_remove = [cid for uid, cid in existing.items() if uid not in participant_ids]
+
+            if to_remove:
+                cur.execute(
+                    f"DELETE FROM contributions WHERE id IN ({','.join(['%s'] * len(to_remove))})",
+                    tuple(to_remove),
+                )
+            for participant_id in to_add:
+                cur.execute(
+                    """
+                    INSERT INTO contributions (event_id, contributor_id, type, description, amount, gear_type_id)
+                    VALUES (%s, NULL, 'expense', %s, %s, %s)
+                    """,
+                    (event_id, gear["name"], str(gear["rate"]), gear_type_id),
+                )
+                contribution_id = cur.lastrowid
+                cur.execute(
+                    "INSERT INTO contribution_consumers (contribution_id, user_id) VALUES (%s, %s)",
+                    (contribution_id, participant_id),
+                )
         redirect(self, f"{base}/contributions")
 
     def handle_gear_use_delete(self, conn, user, event_id, contribution_id, effective_user=None, event_base=None):
