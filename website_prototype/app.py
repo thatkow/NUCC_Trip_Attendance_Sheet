@@ -5264,7 +5264,7 @@ class Handler(BaseHTTPRequestHandler):
         gear_use_rows = "".join(
             f"""<details class="gear-use-group">
               <summary>
-                <span class="gear-use-name">{html.escape(name)}</span>
+                <span class="gear-use-name">{html.escape(name)} <span class="muted" style="font-weight:normal;">({html.escape('/'.join(dict.fromkeys(i['gear_name'] for i in items)))})</span></span>
                 <span class="muted">{len(items)} item{'s' if len(items) != 1 else ''} &middot; {money(sum((i['amount'] for i in items), Decimal('0')))}</span>
               </summary>
               <table style="margin-top:0.4em;">
