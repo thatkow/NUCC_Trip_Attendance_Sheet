@@ -3262,7 +3262,7 @@ class Handler(BaseHTTPRequestHandler):
             tag_order.append(None)
 
         entry_rows = "".join(
-            f"""<details class="ledger-tag-group" open>
+            f"""<details class="ledger-tag-group">
               <summary>
                 <span class="ledger-tag-name">{html.escape(tag) if tag else 'Uncategorized'}</span>
                 <span class="muted">{len(group)} entr{'y' if len(group) == 1 else 'ies'} &middot;
