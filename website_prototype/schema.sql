@@ -252,6 +252,7 @@ CREATE TABLE ledger_entries (
     entry_date DATE NULL, -- NULL means "ongoing" (a recurring income/expense category with no single date, e.g. a funding stream to link many bank transactions to over time)
     description VARCHAR(512) NOT NULL,
     type ENUM('expense','income') NOT NULL DEFAULT 'expense', -- expense: club owes the assigned member back; income: money received, usually not tied to any member
+    tag VARCHAR(50) NULL, -- free-text grouping label (e.g. MERCH, GEAR, FEES) -- used to group entries on the ledger page
     amount DECIMAL(10,2) NULL, -- always positive; NULL for an "ongoing" entry (no fixed amount -- a continuous stream, not a one-off figure)
     external_link VARCHAR(1024) NULL,
     image_url VARCHAR(512) NULL, -- legacy single-image column, superseded by ledger_entry_images below; kept for old rows, no longer written to

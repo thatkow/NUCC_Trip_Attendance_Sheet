@@ -153,6 +153,12 @@ PAGE_TEMPLATE = """<!doctype html>
   .gear-use-group summary .gear-use-name::before {{ content: '\\25b6'; display: inline-block; margin-right: 0.5em; font-size: 0.8em; transition: transform 0.15s; }}
   .gear-use-group[open] summary .gear-use-name::before {{ transform: rotate(90deg); }}
   .gear-use-group table {{ width: 100%; }}
+  .ledger-tag-group {{ border: 1px solid var(--fb-border); border-radius: 6px; padding: 0.5em 0.8em; margin-bottom: 0.5em; }}
+  .ledger-tag-group summary {{ display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: 600; list-style: none; }}
+  .ledger-tag-group summary::-webkit-details-marker {{ display: none; }}
+  .ledger-tag-group summary .ledger-tag-name::before {{ content: '\\25b6'; display: inline-block; margin-right: 0.5em; font-size: 0.8em; transition: transform 0.15s; }}
+  .ledger-tag-group[open] summary .ledger-tag-name::before {{ transform: rotate(90deg); }}
+  .ledger-tag-group table {{ width: 100%; }}
   .trip-row:last-child {{ padding-bottom: 0.2em; }}
   .trip-row:first-child {{ padding-top: 0.2em; }}
   .trip-row .thumb {{ width: 96px; height: 96px; object-fit: cover; border-radius: 8px; flex-shrink: 0; display: block; background: #ced0d4; }}
@@ -3224,8 +3230,8 @@ class Handler(BaseHTTPRequestHandler):
         error_html = f'<p class="error">{html.escape(error)}</p>' if error else ""
         success_html = f'<p style="color:#15803d;">{html.escape(success)}</p>' if success else ""
 
-        entry_rows = "".join(
-            f"""<tr>
+        def entry_row(e):
+            return f"""<tr>
               <td style="white-space:nowrap;">{f"{e['entry_date']:%d %b %Y}" if e['entry_date'] else '<em class="muted">Ongoing</em>'}</td>
               <td>
                 {f'''<span style="position:relative; display:inline-block; vertical-align:middle; margin-right:0.5em;">
@@ -3247,10 +3253,36 @@ class Handler(BaseHTTPRequestHandler):
                 </form>
               </td>
             </tr>"""
-            for e in entries
+
+        entries_by_tag = {}
+        for e in entries:
+            entries_by_tag.setdefault(e.get("tag"), []).append(e)
+        tag_order = sorted((t for t in entries_by_tag if t is not None))
+        if None in entries_by_tag:
+            tag_order.append(None)
+
+        entry_rows = "".join(
+            f"""<details class="ledger-tag-group" open>
+              <summary>
+                <span class="ledger-tag-name">{html.escape(tag) if tag else 'Uncategorized'}</span>
+                <span class="muted">{len(group)} entr{'y' if len(group) == 1 else 'ies'} &middot;
+                  {money(sum((g['amount'] for g in group if g['amount'] is not None), Decimal('0')))}</span>
+              </summary>
+              <table style="margin-top:0.4em;">
+                <tr><th>Date</th><th>Description</th><th>Type</th><th>Amount</th><th>Member</th><th>Added by</th><th></th><th></th></tr>
+                {"".join(entry_row(e) for e in group)}
+              </table>
+            </details>"""
+            for tag in tag_order
+            for group in [entries_by_tag[tag]]
         )
 
-        add_form_body = self._render_ledger_form("/accounting/ledger", all_users, current_user_id=user["id"])
+        cur_tags = conn.cursor()
+        cur_tags.execute("SELECT DISTINCT tag FROM ledger_entries WHERE tag IS NOT NULL ORDER BY tag")
+        all_tags = [r["tag"] for r in cur_tags.fetchall()]
+        cur_tags.close()
+
+        add_form_body = self._render_ledger_form("/accounting/ledger", all_users, current_user_id=user["id"], all_tags=all_tags)
 
         body = f"""
         {self._accounting_header("ledger")}
@@ -3264,9 +3296,8 @@ class Handler(BaseHTTPRequestHandler):
         are owed that amount back by the club. Income: money received that isn't tied to a member (grants,
         sponsorship, etc.). Link a bank transaction to one of these from the Transactions page once it's been paid
         out/received, to show it's been recognised.</p>
+        {entry_rows or '<p class="muted">No entries yet.</p>'}
         <table>
-          <tr><th>Date</th><th>Description</th><th>Type</th><th>Amount</th><th>Member</th><th>Added by</th><th></th><th></th></tr>
-          {entry_rows or '<tr><td colspan="8" class="muted">No entries yet.</td></tr>'}
           <tr><th colspan="3" style="text-align:left;">Expense total</th><th class="owe-positive">{money(expense_total)}</th><th colspan="4"></th></tr>
           <tr><th colspan="3" style="text-align:left;">Income total</th><th class="owe-negative">{money(income_total)}</th><th colspan="4"></th></tr>
         </table>
@@ -3292,6 +3323,7 @@ class Handler(BaseHTTPRequestHandler):
         ongoing = bool(form.get("ongoing")) and entry_type == "income"  # ongoing is income-only
         amount_raw = form.get("amount", "").strip()
         external_link = form.get("external_link", "").strip() or None
+        tag = form.get("tag", "").strip() or None
         new_images_data = [d.strip() for d in form.getlist("new_image_data") if d.strip()]
         user_id_raw = form.get("user_id", "").strip()
         assigned_user_id = int(user_id_raw) if user_id_raw else None
@@ -3317,10 +3349,10 @@ class Handler(BaseHTTPRequestHandler):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO ledger_entries (entry_date, description, type, amount, external_link, user_id, created_by)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO ledger_entries (entry_date, description, type, tag, amount, external_link, user_id, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                (None if ongoing else entry_date, description, entry_type, str(amount) if amount is not None else None,
+                (None if ongoing else entry_date, description, entry_type, tag, str(amount) if amount is not None else None,
                  external_link, assigned_user_id, user["id"]),
             )
             new_entry_id = cur.lastrowid
@@ -3335,12 +3367,14 @@ class Handler(BaseHTTPRequestHandler):
                 )
         return redirect(self, "/accounting/ledger?msg=added")
 
-    def _render_ledger_form(self, action, all_users, entry=None, current_user_id=None, existing_images=None):
+    def _render_ledger_form(self, action, all_users, entry=None, current_user_id=None, existing_images=None, all_tags=None):
         is_ongoing = bool(entry) and not entry.get("entry_date")
         entry_date_val = (f"{entry['entry_date']:%Y-%m-%d}" if entry.get("entry_date") else "") if entry else f"{datetime.now():%Y-%m-%d}"
         description_val = html.escape(entry["description"]) if entry else ""
         amount_val = (entry["amount"] if entry.get("amount") is not None else "") if entry else ""
         link_val = html.escape(entry.get("external_link") or "") if entry else ""
+        tag_val = html.escape(entry.get("tag") or "") if entry else ""
+        tag_options = "".join(f"<option value=\"{html.escape(t)}\">" for t in (all_tags or []))
         entry_type = entry.get("type", "expense") if entry else "expense"
         selected_user_id = entry.get("user_id") if entry else current_user_id
 
@@ -3382,6 +3416,10 @@ class Handler(BaseHTTPRequestHandler):
             </span>
           </label>
           <label>Description<input name="description" required placeholder="e.g. New rope purchase" value="{description_val}"></label>
+          <label>Tag (optional &mdash; groups entries on the ledger page, e.g. MERCH, GEAR)
+            <input name="tag" list="ledger-tag-options" placeholder="e.g. GEAR" value="{tag_val}">
+            <datalist id="ledger-tag-options">{tag_options}</datalist>
+          </label>
           <label id="ledger-amount-label" style="display:{'none' if is_ongoing else 'block'};">
             Reimbursement amount ($)
             <input type="number" step="0.01" min="0.01" name="amount" id="ledger-amount-input" {"" if is_ongoing else "required"} {"disabled" if is_ongoing else ""} placeholder="e.g. 120.00" value="{amount_val}">
@@ -3580,9 +3618,11 @@ class Handler(BaseHTTPRequestHandler):
             all_users = list(cur.fetchall())
             cur.execute("SELECT id, image_url FROM ledger_entry_images WHERE ledger_entry_id = %s ORDER BY id", (entry_id,))
             existing_images = list(cur.fetchall())
+            cur.execute("SELECT DISTINCT tag FROM ledger_entries WHERE tag IS NOT NULL ORDER BY tag")
+            all_tags = [r["tag"] for r in cur.fetchall()]
 
         form_body = self._render_ledger_form(
-            f"/accounting/ledger/{entry_id}/edit", all_users, entry=entry, existing_images=existing_images
+            f"/accounting/ledger/{entry_id}/edit", all_users, entry=entry, existing_images=existing_images, all_tags=all_tags
         )
         body = f"""
         {self._accounting_header("ledger")}
@@ -3610,6 +3650,7 @@ class Handler(BaseHTTPRequestHandler):
         ongoing = bool(form.get("ongoing")) and entry_type == "income"  # ongoing is income-only
         amount_raw = form.get("amount", "").strip()
         external_link = form.get("external_link", "").strip() or None
+        tag = form.get("tag", "").strip() or None
         new_images_data = [d.strip() for d in form.getlist("new_image_data") if d.strip()]
         removed_image_ids = {int(v) for v in form.getlist("remove_image_id") if v.strip().isdigit()}
         user_id_raw = form.get("user_id", "").strip()
@@ -3637,10 +3678,10 @@ class Handler(BaseHTTPRequestHandler):
             cur.execute(
                 """
                 UPDATE ledger_entries
-                SET entry_date = %s, description = %s, type = %s, amount = %s, external_link = %s, user_id = %s
+                SET entry_date = %s, description = %s, type = %s, tag = %s, amount = %s, external_link = %s, user_id = %s
                 WHERE id = %s
                 """,
-                (None if ongoing else entry_date, description, entry_type, str(amount) if amount is not None else None,
+                (None if ongoing else entry_date, description, entry_type, tag, str(amount) if amount is not None else None,
                  external_link, assigned_user_id, entry_id),
             )
             if removed_image_ids:
