@@ -147,6 +147,12 @@ PAGE_TEMPLATE = """<!doctype html>
   .trip-row .cancelled-badge {{ background: var(--fb-muted); }}
   .trip-row .amending-badge {{ background: #b45309; }}
   .trip-row .lodged-badge {{ background: #15803d; }}
+  .gear-use-group {{ border: 1px solid var(--fb-border); border-radius: 6px; padding: 0.5em 0.8em; margin-bottom: 0.5em; }}
+  .gear-use-group summary {{ display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: 600; list-style: none; }}
+  .gear-use-group summary::-webkit-details-marker {{ display: none; }}
+  .gear-use-group summary .gear-use-name::before {{ content: '\25b6'; display: inline-block; margin-right: 0.5em; font-size: 0.8em; transition: transform 0.15s; }}
+  .gear-use-group[open] summary .gear-use-name::before {{ transform: rotate(90deg); }}
+  .gear-use-group table {{ width: 100%; }}
   .trip-row:last-child {{ padding-bottom: 0.2em; }}
   .trip-row:first-child {{ padding-top: 0.2em; }}
   .trip-row .thumb {{ width: 96px; height: 96px; object-fit: cover; border-radius: 8px; flex-shrink: 0; display: block; background: #ced0d4; }}
@@ -5251,16 +5257,31 @@ class Handler(BaseHTTPRequestHandler):
             is_host=can_pick_contributor, current_user=viewer, force_club=True, field_prefix="club-contrib"
         )
 
+        gear_uses_by_participant = {}
+        for g in gear_uses:
+            gear_uses_by_participant.setdefault(g["participant_name"], []).append(g)
+
         gear_use_rows = "".join(
-            f"""<tr>
-              <td>{html.escape(g['participant_name'])}</td>
-              <td>{html.escape(g['gear_name'])}</td>
-              <td>{money(g['amount'])}</td>
-              <td>{f'''<form class="inline" method="post" action="{base}/gear-use/{g["id"]}/delete" onsubmit="return confirm('Remove this gear use?');">
-                <button type="submit" class="btn" style="padding:0.2em 0.6em;">Remove</button>
-              </form>''' if is_host or g['participant_id'] == viewer['id'] or viewer.get('is_admin') else ''}</td>
-            </tr>"""
-            for g in gear_uses
+            f"""<details class="gear-use-group">
+              <summary>
+                <span class="gear-use-name">{html.escape(name)}</span>
+                <span class="muted">{len(items)} item{'s' if len(items) != 1 else ''} &middot; {money(sum((i['amount'] for i in items), Decimal('0')))}</span>
+              </summary>
+              <table style="margin-top:0.4em;">
+                <tr><th>Gear</th><th>Amount</th><th></th></tr>
+                {"".join(
+                    f'''<tr>
+                      <td>{html.escape(g['gear_name'])}</td>
+                      <td>{money(g['amount'])}</td>
+                      <td>{f"""<form class="inline" method="post" action="{base}/gear-use/{g["id"]}/delete" onsubmit="return confirm('Remove this gear use?');">
+                        <button type="submit" class="btn" style="padding:0.2em 0.6em;">Remove</button>
+                      </form>""" if is_host or g['participant_id'] == viewer['id'] or viewer.get('is_admin') else ''}</td>
+                    </tr>'''
+                    for g in items
+                )}
+              </table>
+            </details>"""
+            for name, items in gear_uses_by_participant.items()
         )
 
         gear_existing_users_by_type = {}
@@ -5410,10 +5431,7 @@ class Handler(BaseHTTPRequestHandler):
         </div>
         <p class="muted">A per-person fee for club gear used on this trip -- charged only to whoever used it, on
         top of their share of the trip's other costs.</p>
-        <table>
-          <tr><th>Participant</th><th>Gear</th><th>Amount</th><th></th></tr>
-          {gear_use_rows or '<tr><td colspan="4" class="muted">None yet.</td></tr>'}
-        </table>
+        {gear_use_rows or '<p class="muted">None yet.</p>'}
         </div>
 
         <dialog id="gear-use-dialog" style="border:none; border-radius:8px; padding:0; max-width:380px; width:90%;">
